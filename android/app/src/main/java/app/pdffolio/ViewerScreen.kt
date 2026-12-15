@@ -127,6 +127,9 @@ fun ViewerScreen(file: File, prefs: Prefs, onBack: () -> Unit, onEdit: () -> Uni
     var goToAsk by remember { mutableStateOf(false) }
     var voiceDl by remember { mutableStateOf(false) }
     if (voiceDl) VoiceDownloadDialog(file, prefs, onDismiss = { voiceDl = false })
+    var talking by remember { mutableStateOf(false) }
+    var podcast by remember { mutableStateOf(false) }
+    if (podcast) PodcastDialog(file, prefs, onDismiss = { podcast = false })
     val scope = rememberCoroutineScope()
     fun toast(m: String) = android.widget.Toast.makeText(ctx, m, android.widget.Toast.LENGTH_LONG).show()
 
@@ -267,6 +270,10 @@ fun ViewerScreen(file: File, prefs: Prefs, onBack: () -> Unit, onEdit: () -> Uni
                                 leadingIcon = { Icon(Icons.Default.GridView, null) })
                             DropdownMenuItem({ Text("Go to page…") }, { more = false; goToAsk = true },
                                 leadingIcon = { Icon(Icons.Default.Pin, null) })
+                            DropdownMenuItem({ Text("Talk to this PDF") }, { more = false; wantText = true; reader?.let { if (it.active) it.pause() }; talking = true },
+                                leadingIcon = { Icon(Icons.Default.Mic, null) })
+                            DropdownMenuItem({ Text(if (Podcasts.running(file)) "Podcast (${((Podcasts.progress[file.absolutePath] ?: 0f) * 100).toInt()}%)" else "Make a podcast") },
+                                { more = false; podcast = true }, leadingIcon = { Icon(Icons.Default.Podcasts, null) })
                             DropdownMenuItem({ Text("Voice & speed") }, { more = false; wantText = true; sheet = ViewerSheet.VOICE },
                                 leadingIcon = { Icon(Icons.Default.GraphicEq, null) })
                             DropdownMenuItem({ Text(if (VoiceDownloads.running(file)) "Voice download (${((VoiceDownloads.progress[file.absolutePath] ?: 0f) * 100).toInt()}%)" else "Download voice for this PDF") },
@@ -308,6 +315,7 @@ fun ViewerScreen(file: File, prefs: Prefs, onBack: () -> Unit, onEdit: () -> Uni
     val current = remember(currentPage, outline, structure) {
         (outline.ifEmpty { structure?.chapters.orEmpty() }).lastOrNull { it.page <= currentPage }
     }
+    if (talking) TalkSheet(file, prefs, language, onDismiss = { talking = false })
     when (sheet) {
         null -> {}
         ViewerSheet.VOICE -> VoiceSheet(reader, prefs, language, currentPage, onDismiss = { sheet = null })

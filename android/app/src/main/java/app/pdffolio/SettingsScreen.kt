@@ -90,7 +90,7 @@ fun SettingsScreen(prefs: Prefs, onBack: () -> Unit) {
             }
             Spacer(Modifier.height(24.dp))
             Text(
-                "PDF Folio 1.10.2",
+                "PDF Folio 1.11",
                 Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.outline,
             )

@@ -157,9 +157,9 @@ object NeuralTts {
      * Runs on the phone (a few times faster than real time): call off the main thread.
      * With [keep], the audio is stored compressed with the app's files (for "Download voice").
      */
-    fun speak(ctx: Context, text: String, voice: String, heading: Boolean, keep: Boolean = false): File {
+    fun speak(ctx: Context, text: String, voice: String, heading: Boolean, keep: Boolean = false, wavOnly: Boolean = false): File {
         val hash = hash(text, voice, heading)
-        File(keptDir(ctx), "$hash.m4a").takeIf { it.length() > 0 }?.let { return it }
+        if (!wavOnly) File(keptDir(ctx), "$hash.m4a").takeIf { it.length() > 0 }?.let { return it }
         File(keptDir(ctx), "$hash.wav").takeIf { it.length() > 44 }?.let { return it }
         val dir = File(ctx.cacheDir, "voice").apply { mkdirs() }
         val out = File(dir, "$hash.wav")

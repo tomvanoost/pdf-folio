@@ -583,6 +583,8 @@ private fun PdfCard(
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var menu by remember { mutableStateOf(false) }
     var voiceDialog by remember { mutableStateOf(false) }
+    var podcastDialog by remember { mutableStateOf(false) }
+    if (podcastDialog && prefsForCard != null) PodcastDialog(file, prefsForCard, onDismiss = { podcastDialog = false })
     if (voiceDialog) VoiceDownloadDialog(file, prefsForCard ?: return, onDismiss = { voiceDialog = false })
     // always call the latest callbacks from the long-running drag gesture
     val startCb by rememberUpdatedState(onDragStart)
@@ -679,6 +681,8 @@ private fun PdfCard(
                     DropdownMenuItem({ Text("Move to…") }, { menu = false; onMove() }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.DriveFileMove, null) })
                     DropdownMenuItem({ Text(if (VoiceDownloads.running(file)) "Voice download…" else "Download voice") }, { menu = false; voiceDialog = true },
                         leadingIcon = { Icon(Icons.Default.Headphones, null) })
+                    DropdownMenuItem({ Text(if (Podcasts.running(file)) "Podcast…" else "Make a podcast") }, { menu = false; podcastDialog = true },
+                        leadingIcon = { Icon(Icons.Default.Podcasts, null) })
                     DropdownMenuItem({ Text("Share") }, { menu = false; onShare() }, leadingIcon = { Icon(Icons.Default.Share, null) })
                     DropdownMenuItem({ Text("Delete") }, { menu = false; onDelete() }, leadingIcon = { Icon(Icons.Default.Delete, null) })
                 }
