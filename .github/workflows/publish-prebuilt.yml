@@ -1,11 +1,14 @@
-# Publishes a GitHub Release from files committed under release-files/ in the
-# tagged commit. Used for builds made outside CI: push a tag like v1.11 on a
-# commit that holds the APK and/or EXE in release-files/.
+# Publishes a GitHub Release from files committed under release-files/:
+# the APK and/or EXE, NOTES.md (release notes) and TAG (the tag to create,
+# e.g. v1.11). Runs when release-files/TAG changes, or on a pushed v* tag.
 name: Publish prebuilt release
 
 on:
   push:
     tags: ['v*']
+    paths: ['release-files/TAG']
+    branches: ['**']
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -15,12 +18,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check for files
-        run: ls -la release-files/
+      - name: Work out the tag
+        id: tag
+        run: |
+          ls -la release-files/
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then t="${GITHUB_REF_NAME}"; else t="$(tr -d '[:space:]' < release-files/TAG)"; fi
+          echo "tag=$t" >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: PDF Folio ${{ github.ref_name }}
+          tag_name: ${{ steps.tag.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: PDF Folio ${{ steps.tag.outputs.tag }}
           body_path: release-files/NOTES.md
           files: |
             release-files/*.apk
