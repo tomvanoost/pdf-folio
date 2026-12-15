@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data: blob:; script-src 'self' file: 'wasm-unsafe-eval'; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data: blob:; font-src 'self' file: data:; worker-src 'self' file: blob:; connect-src 'self' file: data: blob:">
+<title>PDF Folio</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+@font-face{font-family:"PF Sans";src:url("fonts/Lato-Regular.ttf")}
+@font-face{font-family:"PF Sans";font-weight:bold;src:url("fonts/Lato-Bold.ttf")}
+@font-face{font-family:"PF Serif";src:url("fonts/PT_Serif-Web-Regular.ttf")}
+@font-face{font-family:"PF Serif";font-weight:bold;src:url("fonts/PT_Serif-Web-Bold.ttf")}
+@font-face{font-family:"PF Mono";src:url("fonts/CourierPrime-Regular.ttf")}
+@font-face{font-family:"PF Mono";font-weight:bold;src:url("fonts/CourierPrime-Bold.ttf")}
+@font-face{font-family:"PF Hand";src:url("fonts/PatrickHand-Regular.ttf")}
+@font-face{font-family:"PF Script";src:url("fonts/Pacifico-Regular.ttf")}
+@font-face{font-family:"PF Classic";src:url("fonts/LiberationSans-Regular.ttf")}
+@font-face{font-family:"PF Classic";font-weight:bold;src:url("fonts/LiberationSans-Bold.ttf")}
+</style>
+<script src="vendor/pdf-lib.min.js"></script>
+<script src="vendor/fontkit.umd.min.js"></script>
+</head>
+<body>
+<div id="app"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

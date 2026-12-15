@@ -1,0 +1,80 @@
+{
+  "name": "pdf-folio",
+  "productName": "PDF Folio",
+  "version": "1.1.0",
+  "description": "PDF Folio for Windows: library, reader, editor and AI PDF maker",
+  "main": "main.js",
+  "author": "PDF Folio",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable nsis --x64"
+  },
+  "build": {
+    "appId": "app.pdffolio.desktop",
+    "productName": "PDF Folio",
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**",
+      "renderer/**",
+      "keys.json",
+      "package.json",
+      "!node_modules/sherpa-onnx-linux-*/**",
+      "!node_modules/sherpa-onnx-darwin-*/**",
+      "!node_modules/sherpa-onnx-win-ia32/**",
+      "!node_modules/sherpa-onnx-win-arm64/**"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.png",
+      "fileAssociations": [
+        {
+          "ext": "pdf",
+          "name": "PDF document",
+          "role": "Editor"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "artifactName": "PDF-Folio-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "PDF-Folio-${version}-portable.exe"
+    },
+    "directories": {
+      "output": "dist"
+    },
+    "asarUnpack": [
+      "node_modules/sherpa-onnx-*/**",
+      "node_modules/seek-bzip/**",
+      "lib/untarbz2.js"
+    ],
+    "electronLanguages": [
+      "en-US",
+      "nl"
+    ],
+    "compression": "maximum"
+  },
+  "devDependencies": {
+    "@mdi/js": "^7.4.47",
+    "@pdf-lib/fontkit": "^1.1.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^4.10.38"
+  },
+  "dependencies": {
+    "seek-bzip": "2.0.0",
+    "sherpa-onnx-node": "1.13.8",
+    "sherpa-onnx-win-x64": "1.13.8"
+  }
+}

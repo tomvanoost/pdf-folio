@@ -1,0 +1,9 @@
+# Copy to local.properties and fill in. Never commit local.properties.
+sdk.dir=/path/to/Android/sdk
+gemini.key=
+nutrient.key=
+# Release signing (keep the keystore outside git)
+signing.storeFile=keystore/pdffolio.jks
+signing.storePassword=
+signing.keyAlias=
+signing.keyPassword=

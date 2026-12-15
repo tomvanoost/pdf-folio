@@ -1,0 +1,30 @@
+# Secrets: API keys, signing keystore and passwords
+local.properties
+keystore.properties
+*.jks
+*.keystore
+keystore/
+.env
+.env.*
+secrets.json
+keys.json
+
+# Build output
+android/build/
+android/app/build/
+.gradle/
+.kotlin/
+*.apk
+*.aab
+node_modules/
+dist/
+out/
+release/
+*.exe
+*.zip
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
