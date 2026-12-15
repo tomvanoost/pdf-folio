@@ -1,0 +1,99 @@
+# Builds the apps and publishes a GitHub Release when a version tag is pushed:
+#   android-v*  -> PDF-Folio-<version>.apk
+#   windows-v*  -> PDF-Folio-<version>-Windows.exe
+# Needs repository secrets (Settings > Secrets and variables > Actions):
+#   GEMINI_KEY, NUTRIENT_KEY                     (both apps)
+#   ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD,
+#   ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD       (Android signing)
+name: Release
+
+on:
+  push:
+    tags: ['android-v*', 'windows-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release, e.g. android-v1.10.2 or windows-v1.1.0'
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  android:
+    if: startsWith(github.event.inputs.tag || github.ref_name, 'android-v')
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: android } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ env.TAG }}' }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.11.1' }
+      - name: Write local.properties and keystore
+        env:
+          GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
+          NUTRIENT_KEY: ${{ secrets.NUTRIENT_KEY }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PW: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          {
+            echo "sdk.dir=$ANDROID_HOME"
+            echo "gemini.key=$GEMINI_KEY"
+            echo "nutrient.key=$NUTRIENT_KEY"
+          } > local.properties
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p keystore && echo "$KEYSTORE_B64" | base64 -d > keystore/release.jks
+            {
+              echo "signing.storeFile=keystore/release.jks"
+              echo "signing.storePassword=$STORE_PW"
+              echo "signing.keyAlias=$KEY_ALIAS"
+              echo "signing.keyPassword=$KEY_PW"
+            } >> local.properties
+          fi
+      - run: gradle --no-daemon assembleRelease
+      - name: Rename APK
+        run: |
+          v="${TAG#android-v}"
+          cp app/build/outputs/apk/release/*.apk "$GITHUB_WORKSPACE/PDF-Folio-$v.apk"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: PDF Folio for Android ${{ env.TAG }}
+          body: Download the APK below and open it on your phone to install (allow installs from unknown sources if asked).
+          files: PDF-Folio-*.apk
+
+  windows:
+    if: startsWith(github.event.inputs.tag || github.ref_name, 'windows-v')
+    runs-on: windows-latest
+    defaults: { run: { working-directory: windows, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ env.TAG }}' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - run: npm ci
+      - name: Write keys
+        env:
+          GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
+          NUTRIENT_KEY: ${{ secrets.NUTRIENT_KEY }}
+        run: |
+          printf 'gemini.key=%s\nnutrient.key=%s\n' "$GEMINI_KEY" "$NUTRIENT_KEY" > local.properties
+          node tools/make-keys.js
+      - run: npx electron-builder --win portable --x64 --publish never
+      - name: Rename EXE
+        run: |
+          v="${TAG#windows-v}"
+          cp dist/*-portable.exe "$GITHUB_WORKSPACE/PDF-Folio-$v-Windows.exe"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: PDF Folio for Windows ${{ env.TAG }}
+          body: Download the EXE below and run it. It is portable and not code-signed, so Windows SmartScreen may ask you to confirm (More info, then Run anyway).
+          files: PDF-Folio-*-Windows.exe
