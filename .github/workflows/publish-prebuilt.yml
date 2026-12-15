@@ -1,0 +1,28 @@
+# Publishes a GitHub Release from files committed under release-files/ in the
+# tagged commit. Used for builds made outside CI: push a tag like v1.11 on a
+# commit that holds the APK and/or EXE in release-files/.
+name: Publish prebuilt release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for files
+        run: ls -la release-files/
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: PDF Folio ${{ github.ref_name }}
+          body_path: release-files/NOTES.md
+          files: |
+            release-files/*.apk
+            release-files/*.exe
+          fail_on_unmatched_files: false
