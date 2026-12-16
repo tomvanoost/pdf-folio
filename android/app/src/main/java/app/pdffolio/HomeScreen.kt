@@ -216,6 +216,7 @@ fun HomeScreen(
                                 }
                             }
                         }
+                        GoogleAccountButton(prefs)
                         IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
                     },
                     colors = TopAppBarDefaults.largeTopAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -229,6 +230,8 @@ fun HomeScreen(
                 if (recent.isNotEmpty()) ContinueReading(recent, prefs, onOpen, Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp))
                 // Audiobooks: a bar like Continue reading, with every audiobook made from a PDF
                 AudiobookBar(prefs, onPlayAudiobook, Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp))
+                // Shared PDFs: everything others shared with you on Google Drive
+                SharedPdfsBar(prefs, onOpen, Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp))
                 Surface(
                     modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp).padding(bottom = 12.dp),
                     shape = RoundedCornerShape(28.dp),
@@ -588,6 +591,8 @@ private fun PdfCard(
     var menu by remember { mutableStateOf(false) }
     var voiceDialog by remember { mutableStateOf(false) }
     var audiobookDialog by remember { mutableStateOf(false) }
+    var collaborate by remember { mutableStateOf(false) }
+    if (collaborate && prefsForCard != null) CollaborateDialog(file, prefsForCard, onDismiss = { collaborate = false })
     if (audiobookDialog && prefsForCard != null) AudiobookDialog(file, prefsForCard, onDismiss = { audiobookDialog = false })
     if (voiceDialog) VoiceDownloadDialog(file, prefsForCard ?: return, onDismiss = { voiceDialog = false })
     // always call the latest callbacks from the long-running drag gesture
@@ -688,6 +693,7 @@ private fun PdfCard(
                     DropdownMenuItem({ Text(if (Audiobooks.running(file)) "Audiobook…" else "Make audiobook (MP3)") }, { menu = false; audiobookDialog = true },
                         leadingIcon = { Icon(Icons.Default.LibraryMusic, null) })
                     DropdownMenuItem({ Text("Share") }, { menu = false; onShare() }, leadingIcon = { Icon(Icons.Default.Share, null) })
+                    if (prefsForCard != null) DropdownMenuItem({ Text("Collaborate") }, { menu = false; collaborate = true }, leadingIcon = { Icon(Icons.Default.GroupAdd, null) })
                     DropdownMenuItem({ Text("Delete") }, { menu = false; onDelete() }, leadingIcon = { Icon(Icons.Default.Delete, null) })
                 }
             }

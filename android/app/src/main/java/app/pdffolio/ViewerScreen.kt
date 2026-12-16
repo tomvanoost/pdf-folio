@@ -129,6 +129,8 @@ fun ViewerScreen(file: File, prefs: Prefs, onBack: () -> Unit, onEdit: () -> Uni
     if (voiceDl) VoiceDownloadDialog(file, prefs, onDismiss = { voiceDl = false })
     var talking by remember { mutableStateOf(false) }
     var audiobook by remember { mutableStateOf(false) }
+    var collaborate by remember { mutableStateOf(false) }
+    if (collaborate) CollaborateDialog(file, prefs, onDismiss = { collaborate = false })
     if (audiobook) AudiobookDialog(file, prefs, onDismiss = { audiobook = false })
     val scope = rememberCoroutineScope()
     fun toast(m: String) = android.widget.Toast.makeText(ctx, m, android.widget.Toast.LENGTH_LONG).show()
@@ -293,6 +295,8 @@ fun ViewerScreen(file: File, prefs: Prefs, onBack: () -> Unit, onEdit: () -> Uni
                             HorizontalDivider()
                             DropdownMenuItem({ Text("Share") }, { more = false; share(ctx, file) },
                                 leadingIcon = { Icon(Icons.Default.Share, null) })
+                            DropdownMenuItem({ Text("Collaborate") }, { more = false; collaborate = true },
+                                leadingIcon = { Icon(Icons.Default.GroupAdd, null) })
                             if (Nutrient.available) DropdownMenuItem(
                                 text = { Text("Recognize text (OCR)") },
                                 leadingIcon = { Icon(Icons.Default.DocumentScanner, null) },

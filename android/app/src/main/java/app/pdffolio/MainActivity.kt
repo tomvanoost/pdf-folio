@@ -46,13 +46,15 @@ sealed interface Screen {
 class MainActivity : ComponentActivity() {
     private val externalFile = mutableStateOf<File?>(null)
     private val storageGranted = mutableStateOf(false)
+    private var prefs: Prefs? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         PDFBoxResourceLoader.init(applicationContext)
         Fonts.init(this)
-        val prefs = Prefs(this)
+        val prefs = Prefs(this).also { this.prefs = it }
+        GoogleDrive.init(this)
         storageGranted.value = StorageAccess.has(this)
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
@@ -66,6 +68,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         storageGranted.value = StorageAccess.has(this)
         Updater.onResume(this)
+        prefs?.let { GoogleDrive.sync(this, it.rootFolder) } // save new or changed PDFs to Google Drive, fetch shared ones
     }
 
     override fun onNewIntent(intent: Intent) {
