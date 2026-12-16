@@ -1,7 +1,5 @@
-## PDF Folio for Android 1.12
+## PDF Folio for Windows 1.1.1
 
-New:
-- **Make an audiobook**: turns the document into an audiobook you can play in the app and save or share as an MP3. This replaces the podcast feature from 1.11.
-- **Talk to this PDF** is still there: ask questions about the open document out loud and hear the answers.
+- **Speech bubbles**: read-aloud now reads the text in speech bubbles, the same way as Android 1.12.1.
 
-Install: download **PDF-Folio-1.12.apk** below and open it on your Android phone (allow installs from unknown sources if asked). It updates an existing PDF Folio install.
+Install: download **PDF-Folio-1.1.1-Windows.exe** below and run it. It is portable (no installer) and not code-signed, so Windows SmartScreen may ask you to confirm: click More info, then Run anyway.

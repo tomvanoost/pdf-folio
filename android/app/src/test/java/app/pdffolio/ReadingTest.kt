@@ -198,10 +198,28 @@ class ReadingTest {
         assertTrue(r.chapters.isEmpty())
         val text = r.pages[0]!!.joinToString(" | ") { it.text }
         assertFalse(r.pages[0]!!.any { it.heading })
-        assertTrue(text, text.contains("Charlie: Het is een kat, Mila."))
-        assertTrue(text, text.contains("Mila: Dat weet hij niet."))
+        assertTrue(text, text.contains("Het is een kat, Mila, zegt Charlie."))
+        assertTrue(text, text.contains("Dat weet hij niet, zegt Mila."))
         // natural voice pieces: a few sentences each (first one short for a quick start)
         val parts = buildSpeechParts(r.pages[0]!!, true).filterIsInstance<Say>()
         assertTrue(parts.size <= 6); assertTrue(parts.all { it.text.length < 400 })
+    }
+
+    @Test fun multiWordSpeakerIsSaidAfterTheMessage() {
+        val pages = mapOf(0 to listOf(
+            line("Het was een drukke markt en iedereen liep door elkaar heen.", 60f, 14f),
+            line("DE VERKOPER", 100f, 9f, left = 300f, right = 380f, bold = true),
+            line("Dames en heren! Dit is de WoodWorks 3000!", 118f, 13f, left = 40f, right = 380f),
+            line("Hij maakt een zwaluwstaartverbinding in", 134f, 13f, left = 40f, right = 360f),
+            line("vier minuten! Perfect! Elke keer! Geen", 150f, 13f, left = 40f, right = 350f),
+            line("mens ter wereld kan dat!", 166f, 13f, left = 40f, right = 250f),
+            line("Iedereen keek met open mond naar de machine.", 220f, 14f),
+        ))
+        val r = DocStructure.analyze(pages)
+        val blocks = r.pages[0]!!
+        assertTrue(r.chapters.isEmpty()); assertFalse(blocks.any { it.heading })
+        val bubble = blocks.first { it.text.startsWith("Dames") }.text
+        assertEquals("Dames en heren! Dit is de WoodWorks 3000! Hij maakt een zwaluwstaartverbinding in vier minuten! Perfect! Elke keer! Geen mens ter wereld kan dat! zegt De verkoper.", bubble)
+        assertTrue(blocks.last().text.startsWith("Iedereen keek"))
     }
 }

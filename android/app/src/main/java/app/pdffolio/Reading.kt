@@ -37,6 +37,8 @@ object DocStructure {
         val body = bodySize(all)
         val boldBody = all.sumOf { if (it.bold) it.text.length else 0 } > all.sumOf { it.text.length } / 2
         val furniture = runningHeaders(lines)
+        // "says" in the book's language, for speech bubbles ("Hi! says Ethan")
+        val says = when (language(all.take(600).joinToString(" ") { it.text })) { "nl" -> "zegt"; "de" -> "sagt"; "fr" -> "dit"; "es" -> "dice"; else -> "says" }
         val pages = mutableMapOf<Int, List<Block>>()
         val chapters = mutableListOf<Chapter>()
         for ((p, raw) in lines.toSortedMap()) {
@@ -46,7 +48,22 @@ object DocStructure {
             var heading = StringBuilder()
             var prev: TextLine? = null
             val maxRight = ls.maxOfOrNull { it.right } ?: 0f
-            fun flushPara() { if (para.isNotBlank()) blocks += Block(false, para.toString().trim()); para.setLength(0) }
+            // the name above a speech bubble: said after the message ("… Geen mens kan dat! zegt de verkoper.")
+            var speakerName: String? = null
+            fun flushPara() {
+                if (para.isNotBlank()) {
+                    var t = para.toString().trim()
+                    speakerName?.let { n ->
+                        t = when (t.last()) {
+                            '.' -> t.dropLast(1) + ", $says $n."
+                            '!', '?', '…' -> "$t $says $n."
+                            else -> "$t, $says $n."
+                        }
+                    }
+                    blocks += Block(false, t)
+                }
+                para.setLength(0); speakerName = null
+            }
             fun flushHeading() {
                 val h = heading.toString().trim()
                 if (h.isNotEmpty()) {
@@ -63,10 +80,10 @@ object DocStructure {
                 if (edge && !big && (pageNumber.matches(t) || norm(t) in furniture)) return@forEachIndexed
                 val short = t.length <= 90
                 val isHeading = short && (
-                    (big && (t.count { it.isLetterOrDigit() } >= 2 || t.all { it.isDigit() }) && !(t.last() in ".!?," && !chapterStart.containsMatchIn(t)) && !speaker(t)) ||
+                    (big && (t.count { it.isLetterOrDigit() } >= 2 || t.all { it.isDigit() }) && !(t.last() in ".!?," && !chapterStart.containsMatchIn(t)) && !(speaker(t) && (l.fontSize < body * 1.6f || !t.contains(' ')))) ||
                         chapterStart.matches(t) || (chapterStart.containsMatchIn(t) && t.length <= 60 && !t.endsWith(",")) ||
                         namedSection.matches(t) && t.length <= 40 ||
-                        (l.bold && !boldBody && t.length <= 70 && !t.endsWith(".") && !t.endsWith(",") && t.split(' ').size in 2..10 &&
+                        (l.bold && !boldBody && !speaker(t) && t.length <= 70 && !t.endsWith(".") && !t.endsWith(",") && t.split(' ').size in 2..10 &&
                             l.fontSize >= body * 0.95f && (prev == null || l.top - prev!!.bottom > l.fontSize * 0.4f))
                     )
                 // "Chapter 1 I was on a computer…" on one line: split off the chapter label.
@@ -86,15 +103,15 @@ object DocStructure {
                         flushHeading()
                         val pv = prev
                         val newPara = pv != null && para.isNotEmpty() && (
-                            l.top - pv.bottom > l.fontSize * 0.9f ||
+                            l.top - pv.bottom > l.fontSize * 0.9f || speakerName == null && (
                                 (pv.text.trimEnd().lastOrNull() in setOf('.', '!', '?', '"', '”', ':') && pv.right < maxRight - body * 4) ||
-                                (l.left - pv.left > body * 1.2f && pv.text.trimEnd().lastOrNull() in setOf('.', '!', '?', '"', '”'))
+                                (l.left - pv.left > body * 1.2f && pv.text.trimEnd().lastOrNull() in setOf('.', '!', '?', '"', '”')))
                             )
                         if (newPara) flushPara()
                         if (para.endsWith("-") && t.firstOrNull()?.isLowerCase() == true) para.setLength(para.length - 1)
                         else if (para.isNotEmpty()) para.append(' ')
-                        // a name above a speech bubble ("MILA") is read as "Mila:" before what they say
-                        if (speaker(t)) { flushPara(); para.append(t.lowercase().replaceFirstChar { it.uppercase() }).append(':') }
+                        // a name above a speech bubble ("MILA", "DE VERKOPER") is said after the message
+                        if (speaker(t)) { flushPara(); speakerName = t.lowercase().replaceFirstChar { it.uppercase() } }
                         else para.append(t)
                     }
                 }
@@ -110,8 +127,9 @@ object DocStructure {
         return Result(pages, real)
     }
 
-    /** A single name in capitals, like the speaker above a speech bubble. */
-    private fun speaker(t: String) = t.length in 2..20 && t.all { it.isUpperCase() || it == '-' } && !chapterStart.containsMatchIn(t) && !namedSection.matches(t)
+    /** A name in capitals (one to three words), like the speaker above a speech bubble. */
+    private fun speaker(t: String) = t.length in 2..30 && t.split(' ').size <= 3 && t.any { it.isLetter() } &&
+        t.all { it.isUpperCase() || it == '-' || it == ' ' || it == '.' || it == '\'' } && !chapterStart.containsMatchIn(t) && !namedSection.matches(t)
 
     /** The most common text size (weighted by amount of text). */
     fun bodySize(all: List<TextLine>): Float {

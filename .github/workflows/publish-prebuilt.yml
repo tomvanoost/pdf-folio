@@ -21,6 +21,12 @@ jobs:
       - name: Work out the tag
         id: tag
         run: |
+          # Files over git's 100 MB limit are committed in parts (name.exe.part1, .part2, ...)
+          for f in release-files/*.part1; do
+            [ -e "$f" ] || continue
+            base="${f%.part1}"
+            ls "$base".part* | sort -V | xargs cat > "$base"
+          done
           ls -la release-files/
           if [ "${GITHUB_REF_TYPE}" = tag ]; then t="${GITHUB_REF_NAME}"; else t="$(tr -d '[:space:]' < release-files/TAG)"; fi
           echo "tag=$t" >> "$GITHUB_OUTPUT"
