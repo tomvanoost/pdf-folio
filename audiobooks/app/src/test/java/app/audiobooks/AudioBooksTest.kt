@@ -2,6 +2,7 @@ package app.audiobooks
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
@@ -98,6 +99,22 @@ class AudioBooksTest {
         compose.setContent { androidx.compose.material3.MaterialTheme(colorScheme = AppColors) { PlayerScreen(book, null, onBack = {}) } }
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/screens/player.png")
+    }
+
+    /** A short, wide phone with big text: the play button must still be on screen. */
+    @Test @Config(qualifiers = "w400dp-h640dp-xxhdpi")
+    fun playerFitsShortScreen() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        val b = importSample("The Long Road Home")
+        val book = Library.get(b.id)!!
+        compose.setContent { androidx.compose.material3.MaterialTheme(colorScheme = AppColors) { PlayerScreen(book, null, onBack = {}) } }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/screens/player-short.png")
+        val screen = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        listOf("Play", "Next chapter", "Previous chapter").forEach {
+            val b = compose.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot
+            assertTrue("$it is cut off: $b vs $screen", b.bottom <= screen.bottom)
+        }
     }
 
     @Test fun emptyHomeScreenshot() {

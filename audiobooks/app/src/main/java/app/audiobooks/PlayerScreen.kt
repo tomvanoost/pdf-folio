@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -128,13 +129,15 @@ fun PlayerScreen(book: Book, controller: MediaController?, onBack: () -> Unit) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
                 }
             }
-            Spacer(Modifier.weight(0.6f))
-            Cover(
-                book,
-                Modifier.fillMaxWidth().widthIn(max = 360.dp).aspectRatio(1f).clip(RoundedCornerShape(20.dp)),
-                iconSize = 120,
-            )
-            Spacer(Modifier.height(28.dp))
+            // The cover takes whatever room is left, so the controls below always fit on screen.
+            BoxWithConstraints(
+                Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val side = minOf(maxWidth, maxHeight, 360.dp)
+                Cover(book, Modifier.size(side).clip(RoundedCornerShape(20.dp)), iconSize = (side.value / 3).toInt().coerceAtLeast(32))
+            }
+            Spacer(Modifier.height(8.dp))
             Text(
                 book.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -219,7 +222,7 @@ fun PlayerScreen(book: Book, controller: MediaController?, onBack: () -> Unit) {
                     modifier = Modifier.size(64.dp),
                 ) { Icon(Icons.Filled.SkipNext, "Next chapter", tint = Color.White, modifier = Modifier.size(44.dp)) }
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(32.dp))
         }
     }
 }
