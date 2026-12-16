@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -224,6 +225,9 @@ fun HomeScreen(
             },
         ) { pad ->
             Column(Modifier.padding(pad).fillMaxSize()) {
+              // The bars scroll in the top half, so the PDFs window below always keeps room
+              val barsMax = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.45f).dp
+              Column(Modifier.heightIn(max = barsMax).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 UpdateBanner(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp))
                 // Continue reading: always on top (every tab), the book you read last first; the PDFs window sits below it
                 val recent = remember(prefs.progressVersion) { prefs.recent().filter { prefs.progress(it)?.let { p -> p.first + 1 < p.second } ?: true } }
@@ -232,6 +236,9 @@ fun HomeScreen(
                 AudiobookBar(prefs, onPlayAudiobook, Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp))
                 // Shared PDFs: everything others shared with you on Google Drive
                 SharedPdfsBar(prefs, onOpen, Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp))
+                // Account PDFs: what you uploaded to your Google account, from any device
+                AccountPdfsBar(prefs, onOpen, Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp))
+              }
                 Surface(
                     modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp).padding(bottom = 12.dp),
                     shape = RoundedCornerShape(28.dp),
@@ -592,6 +599,7 @@ private fun PdfCard(
     var voiceDialog by remember { mutableStateOf(false) }
     var audiobookDialog by remember { mutableStateOf(false) }
     var collaborate by remember { mutableStateOf(false) }
+    val uploadToGoogle = prefsForCard?.let { rememberUploadToGoogle(it) }
     if (collaborate && prefsForCard != null) CollaborateDialog(file, prefsForCard, onDismiss = { collaborate = false })
     if (audiobookDialog && prefsForCard != null) AudiobookDialog(file, prefsForCard, onDismiss = { audiobookDialog = false })
     if (voiceDialog) VoiceDownloadDialog(file, prefsForCard ?: return, onDismiss = { voiceDialog = false })
@@ -693,6 +701,8 @@ private fun PdfCard(
                     DropdownMenuItem({ Text(if (Audiobooks.running(file)) "Audiobook…" else "Make audiobook (MP3)") }, { menu = false; audiobookDialog = true },
                         leadingIcon = { Icon(Icons.Default.LibraryMusic, null) })
                     DropdownMenuItem({ Text("Share") }, { menu = false; onShare() }, leadingIcon = { Icon(Icons.Default.Share, null) })
+                    if (uploadToGoogle != null) DropdownMenuItem({ Text(if (GoogleDrive.isUploaded(file)) "Uploaded to Google Account ✓" else "Upload to Google Account") },
+                        { menu = false; uploadToGoogle(file) }, leadingIcon = { Icon(Icons.Default.CloudUpload, null) })
                     if (prefsForCard != null) DropdownMenuItem({ Text("Collaborate") }, { menu = false; collaborate = true }, leadingIcon = { Icon(Icons.Default.GroupAdd, null) })
                     DropdownMenuItem({ Text("Delete") }, { menu = false; onDelete() }, leadingIcon = { Icon(Icons.Default.Delete, null) })
                 }

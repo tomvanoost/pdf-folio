@@ -57,12 +57,14 @@ object GoogleDrive {
         email = sp.getString("email", null)
         filesDir = ctx.applicationContext.filesDir
         sharedCache = runCatching { parseShared(org.json.JSONArray(sp.getString("sharedList", "[]"))) }.getOrDefault(emptyList())
+        accountCache = runCatching { parseAccount(org.json.JSONArray(sp.getString("accountList", "[]"))) }.getOrDefault(emptyList())
     }
 
     /** For tests: read the saved account again. */
     internal fun reloadForTest(ctx: Context) { sp = ctx.applicationContext.getSharedPreferences("google", Context.MODE_PRIVATE); email = sp.getString("email", null)
         filesDir = ctx.applicationContext.filesDir
-        sharedCache = runCatching { parseShared(org.json.JSONArray(sp.getString("sharedList", "[]"))) }.getOrDefault(emptyList()); version++ }
+        sharedCache = runCatching { parseShared(org.json.JSONArray(sp.getString("sharedList", "[]"))) }.getOrDefault(emptyList())
+        accountCache = runCatching { parseAccount(org.json.JSONArray(sp.getString("accountList", "[]"))) }.getOrDefault(emptyList()); version++ }
 
     private fun request() = AuthorizationRequest.builder().setRequestedScopes(SCOPES).build()
 
@@ -97,7 +99,7 @@ object GoogleDrive {
 
     fun signOut() {
         sp.edit().clear().apply()
-        sharedCache = emptyList()
+        sharedCache = emptyList(); accountCache = emptyList()
         email = null
         version++
     }
@@ -149,30 +151,97 @@ object GoogleDrive {
     }
 
     /** Uploads [file] as a new Drive file (in [parent]) or as new contents of [id]; returns the Drive id. */
-    private fun upload(token: String, file: File, id: String?, parent: String?): String {
+    private fun upload(token: String, file: File, id: String?, parent: String?): String = uploadMeta(token, file, id, parent).getString("id")
+
+    private fun uploadMeta(token: String, file: File, id: String?, parent: String?): JSONObject {
         val boundary = "pdffolio${System.nanoTime()}"
         val meta = JSONObject().put("name", file.name).apply {
             if (id == null) { put("mimeType", "application/pdf"); parent?.let { put("parents", org.json.JSONArray().put(it)) } }
         }
         val head = "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n--$boundary\r\nContent-Type: application/pdf\r\n\r\n"
         val body = head.toByteArray() + file.readBytes() + "\r\n--$boundary--\r\n".toByteArray()
-        val url = if (id == null) "$UPLOAD/files?uploadType=multipart&fields=id" else "$UPLOAD/files/$id?uploadType=multipart&fields=id"
-        return JSONObject(call(if (id == null) "POST" else "PATCH", url, token, body, "multipart/related; boundary=$boundary")).getString("id")
+        val url = if (id == null) "$UPLOAD/files?uploadType=multipart&fields=id,modifiedTime" else "$UPLOAD/files/$id?uploadType=multipart&fields=id,modifiedTime"
+        return JSONObject(call(if (id == null) "POST" else "PATCH", url, token, body, "multipart/related; boundary=$boundary"))
     }
 
     private fun stamp(f: File) = "${f.lastModified()}:${f.length()}"
 
-    /** Drive id of one of your own PDFs (uploading it first when needed). */
+    /** Drive id of one of your own PDFs (uploading it first when needed, or its changes). */
     private fun ensureUploaded(token: String, pdf: File): String {
         val key = "own:" + pdf.absolutePath
         val saved = sp.getString(key, null)?.split('|')
-        if (saved != null && saved.size == 2 && saved[1] == stamp(pdf)) return saved[0]
-        val id = upload(token, pdf, saved?.getOrNull(0), folderId(token))
-        sp.edit().putString(key, "$id|${stamp(pdf)}").apply()
+        if (saved != null && saved.size >= 2 && saved[1] == stamp(pdf)) return saved[0]
+        val r = uploadMeta(token, pdf, saved?.getOrNull(0), folderId(token))
+        val id = r.getString("id")
+        sp.edit().putString(key, "$id|${stamp(pdf)}").putString("mod:$id", r.optString("modifiedTime")).apply()
         return id
     }
 
-    /** Saves every PDF in your library to Google Drive (only new or changed ones are sent) and syncs shared PDFs. */
+    /** True when [pdf] is in your Google account. */
+    fun isUploaded(pdf: File) = ::sp.isInitialized && sp.contains("own:" + pdf.absolutePath)
+
+    /** "Upload to Google Account": saves [pdf] in Google Drive › PDF Folio (and keeps it up to date from then on). */
+    suspend fun uploadNow(ctx: Context, pdf: File) = withContext(Dispatchers.IO) {
+        val token = token(ctx)
+        ensureUploaded(token, pdf)
+        runCatching { refreshAccount(token) }
+        withContext(Dispatchers.Main) { version++ }
+    }
+
+    // ---- your account's PDFs (Google Drive › PDF Folio) ----
+
+    data class AccountPdf(val id: String, val name: String, val modified: String, val size: Long) {
+        val title get() = name.removeSuffix(".pdf").removeSuffix(".PDF")
+    }
+
+    private var accountCache: List<AccountPdf> = emptyList()
+    fun account(): List<AccountPdf> = accountCache
+
+    private fun parseAccount(arr: org.json.JSONArray) = (0 until arr.length()).map { arr.getJSONObject(it) }
+        .map { AccountPdf(it.getString("id"), it.optString("name"), it.optString("modifiedTime"), it.optString("size").toLongOrNull() ?: 0L) }
+
+    private fun refreshAccount(token: String) {
+        val q = "'${folderId(token)}' in parents and mimeType='application/pdf' and trashed=false"
+        val arr = JSONObject(call("GET", "$API/files?q=${enc(q)}&orderBy=modifiedTime desc&pageSize=200&fields=files(id,name,modifiedTime,size)", token))
+            .getJSONArray("files")
+        accountCache = parseAccount(arr)
+        sp.edit().putString("accountList", arr.toString()).apply()
+    }
+
+    /** The PDF on this device that belongs to [a], if any. */
+    fun localFor(a: AccountPdf): File? = sp.all.entries.firstOrNull { (k, v) -> k.startsWith("own:") && (v as? String)?.substringBefore('|') == a.id }
+        ?.key?.removePrefix("own:")?.let(::File)?.takeIf { it.exists() }
+
+    /** Gets an account PDF onto this device (into [library], or refreshes the copy here) and returns it, ready to open. */
+    suspend fun openAccount(ctx: Context, a: AccountPdf, library: File): File = withContext(Dispatchers.IO) {
+        val here = localFor(a)
+        if (here != null) {
+            val saved = sp.getString("own:" + here.absolutePath, null)?.split('|')
+            val changedHere = saved?.getOrNull(1) != stamp(here)
+            val newerThere = sp.getString("mod:${a.id}", null) != a.modified
+            if (changedHere || !newerThere) return@withContext here // your edits are sent at the next sync
+        }
+        val token = token(ctx)
+        val target = here ?: FileOps.uniqueFile(library, a.title)
+        download(token, a.id, target)
+        sp.edit().putString("own:" + target.absolutePath, "${a.id}|${stamp(target)}").putString("mod:${a.id}", a.modified).apply()
+        withContext(Dispatchers.Main) { version++ }
+        target
+    }
+
+    private fun download(token: String, id: String, f: File) {
+        f.parentFile?.mkdirs()
+        val c = URL("$API/files/$id?alt=media").openConnection() as HttpURLConnection
+        c.setRequestProperty("Authorization", "Bearer $token")
+        try {
+            if (c.responseCode != 200) throw IOException("Couldn't download ${f.name} (${c.responseCode})")
+            val part = File(f.path + ".part")
+            c.inputStream.use { i -> part.outputStream().use { i.copyTo(it) } }
+            if (!part.renameTo(f)) { f.delete(); part.renameTo(f) }
+        } finally { c.disconnect() }
+    }
+
+    /** Sends changes of uploaded PDFs, and refreshes the Account PDFs and Shared PDFs lists. */
     fun sync(ctx: Context, library: File) {
         if (email == null || syncLock.isLocked) return
         val app = ctx.applicationContext
@@ -181,9 +250,11 @@ object GoogleDrive {
                 syncing = true
                 try {
                     val token = token(app)
-                    library.walkTopDown().maxDepth(3).filter { it.isFile && it.extension.equals("pdf", true) }.forEach { f ->
+                    // only PDFs you uploaded: send the ones you changed here
+                    sp.all.keys.filter { it.startsWith("own:") }.map { File(it.removePrefix("own:")) }.filter { it.exists() }.forEach { f ->
                         runCatching { ensureUploaded(token, f) }
                     }
+                    runCatching { refreshAccount(token) }
                     syncShared(token)
                 } catch (_: Exception) {
                 } finally { syncing = false; version++ }
@@ -263,16 +334,7 @@ object GoogleDrive {
         val saved = sp.getString("shared:" + s.id, null)
         val unchangedHere = saved != null && f.exists() && stamp(f) == saved.substringAfter('|')
         if (f.exists() && (saved?.substringBefore('|') == s.modified || !unchangedHere)) return@withContext f // up to date, or your edits wait to be sent
-        val token = token(ctx)
-        f.parentFile?.mkdirs()
-        val c = URL("$API/files/${s.id}?alt=media").openConnection() as HttpURLConnection
-        c.setRequestProperty("Authorization", "Bearer $token")
-        try {
-            if (c.responseCode != 200) throw IOException("Couldn't download ${s.name} (${c.responseCode})")
-            val part = File(f.path + ".part")
-            c.inputStream.use { i -> part.outputStream().use { i.copyTo(it) } }
-            if (!part.renameTo(f)) { f.delete(); part.renameTo(f) }
-        } finally { c.disconnect() }
+        download(token(ctx), s.id, f)
         sp.edit().putString("shared:" + s.id, "${s.modified}|${stamp(f)}").apply()
         f
     }

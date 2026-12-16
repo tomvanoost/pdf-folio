@@ -78,11 +78,11 @@ fun GoogleAccountButton(prefs: Prefs) {
         }
         DropdownMenu(menu, { menu = false }) {
             Text(mail.orEmpty(), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall)
-            Text(if (GoogleDrive.syncing) "Saving your PDFs to Google Drive…" else "Your PDFs are saved in Google Drive › PDF Folio",
+            Text(if (GoogleDrive.syncing) "Syncing with Google Drive…" else "Uploaded PDFs are in Google Drive › PDF Folio",
                 Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider()
-            DropdownMenuItem({ Text("Save to Google Drive now") }, { menu = false; GoogleDrive.sync(ctx, prefs.rootFolder) },
+            DropdownMenuItem({ Text("Sync now") }, { menu = false; GoogleDrive.sync(ctx, prefs.rootFolder) },
                 leadingIcon = { Icon(Icons.Default.CloudSync, null) })
             DropdownMenuItem({ Text("Sign out") }, { menu = false; GoogleDrive.signOut() }, leadingIcon = { Icon(Icons.Default.Logout, null) })
         }
@@ -210,6 +210,83 @@ fun SharedPdfsBar(prefs: Prefs, onOpen: (File) -> Unit, modifier: Modifier = Mod
                     }
                     if (opening == s.id) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                     else Icon(Icons.Default.PlayArrow, "Open", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+}
+
+/** Returns a function for "Upload to Google Account": signs in first when needed, then uploads the PDF. */
+@Composable
+fun rememberUploadToGoogle(prefs: Prefs): (File) -> Unit {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf<File?>(null) }
+    fun upload(f: File) {
+        Toast.makeText(ctx, "Uploading ${f.nameWithoutExtension}…", Toast.LENGTH_SHORT).show()
+        scope.launch {
+            val r = runCatching { GoogleDrive.uploadNow(ctx, f) }
+            Toast.makeText(ctx, r.fold({ "Saved in your Google account" }, { it.message ?: "Couldn't upload ${f.name}" }), Toast.LENGTH_LONG).show()
+        }
+    }
+    val signIn = rememberGoogleSignIn { pending?.let { pending = null; upload(it) }; GoogleDrive.sync(ctx, prefs.rootFolder) }
+    return { f -> if (GoogleDrive.email == null) { pending = f; signIn() } else upload(f) }
+}
+
+/** The "Account PDFs" bar: every PDF saved in your Google account. Tap one to get it on this device. */
+@Composable
+fun AccountPdfsBar(prefs: Prefs, onOpen: (File) -> Unit, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    if (GoogleDrive.email == null) return
+    val list = remember(GoogleDrive.version) { GoogleDrive.account() }
+    var opening by remember { mutableStateOf<String?>(null) }
+    Column(modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Cloud, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(8.dp))
+            Text("Account PDFs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("  · ${list.size}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (GoogleDrive.syncing) { Spacer(Modifier.width(8.dp)); CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp) }
+        }
+        if (list.isEmpty()) {
+            Text("Use ⋮ › Upload to Google Account on a PDF. It then shows up here on every device with this account.",
+                Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            return@Column
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
+            items(list, key = { it.id }) { a ->
+                val local = remember(a.id, GoogleDrive.version) { GoogleDrive.localFor(a) }
+                val thumb by produceState(local?.let { Thumbs.cached(it) }, local) { local?.let { value = Thumbs.load(it, 240) } }
+                val onCard = MaterialTheme.colorScheme.onPrimaryContainer
+                Row(
+                    Modifier.width(260.dp).clip(RoundedCornerShape(18.dp))
+                        .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.tertiaryContainer)))
+                        .clickable(enabled = opening == null) {
+                            opening = a.id
+                            scope.launch {
+                                val r = runCatching { GoogleDrive.openAccount(ctx, a, prefs.rootFolder) }
+                                opening = null
+                                r.onSuccess(onOpen).onFailure { Toast.makeText(ctx, it.message ?: "Couldn't open ${a.title}", Toast.LENGTH_LONG).show() }
+                            }
+                        }.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.width(54.dp).aspectRatio(0.72f).shadow(3.dp, RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp)).background(Color.White),
+                        contentAlignment = Alignment.Center) {
+                        val t = thumb
+                        if (t != null) Image(t.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                        else Icon(Icons.Default.PictureAsPdf, null, tint = Color(0xFFE5533D))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(a.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis, color = onCard)
+                        Text(if (local != null) "On this device" else "Tap to get it on this device", style = MaterialTheme.typography.labelSmall,
+                            color = onCard.copy(alpha = 0.8f), modifier = Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (opening == a.id) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                    else Icon(if (local != null) Icons.Default.PlayArrow else Icons.Default.CloudDownload, "Open", tint = MaterialTheme.colorScheme.primary)
                 }
             }
         }

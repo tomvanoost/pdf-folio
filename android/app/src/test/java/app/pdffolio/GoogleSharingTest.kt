@@ -38,6 +38,7 @@ class GoogleSharingTest {
         if (signedIn) sp.putString("email", "tom@example.com").putString("sharedList", """[
             {"id":"a1","name":"Holiday plan.pdf","modifiedTime":"2026-12-16T10:00:00Z","capabilities":{"canEdit":true},"owners":[{"displayName":"Anna","emailAddress":"anna@example.com"}]},
             {"id":"b2","name":"Club rules.pdf","modifiedTime":"2026-12-15T10:00:00Z","capabilities":{"canEdit":false},"owners":[{"displayName":"","emailAddress":"club@example.com"}]}]""")
+            .putString("accountList", """[{"id":"c3","name":"Recipes.pdf","modifiedTime":"2026-12-16T09:00:00Z","size":"1234"}]""")
         sp.commit()
         GoogleDrive.reloadForTest(ctx)
         return Prefs(ctx).apply { rootFolder = root }
@@ -52,6 +53,9 @@ class GoogleSharingTest {
         compose.onNodeWithText("Shared PDFs").assertExists()
         compose.onNodeWithText("From Anna").assertExists()
         compose.onNodeWithText("From club@example.com · view only").assertExists()
+        compose.onNodeWithText("Account PDFs").assertExists()
+        compose.onNodeWithText("Recipes").assertExists()
+        compose.onNodeWithText("Tap to get it on this device").assertExists()
         compose.onRoot().captureRoboImage("build/screenshots/home-shared.png")
     }
 

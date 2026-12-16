@@ -32,8 +32,8 @@ android {
         minSdk = 26
         // free neural voices (Piper via sherpa-onnx) ship native code: phones are ARM
         targetSdk = 35
-        versionCode = 23
-        versionName = "1.15"
+        versionCode = 24
+        versionName = "1.16"
         buildConfigField("int[]", "AI_KEY", "{${geminiKeyScrambled}}")
         buildConfigField("int[]", "NUTRIENT_KEY", "{${scramble(nutrientKey)}}")
     }

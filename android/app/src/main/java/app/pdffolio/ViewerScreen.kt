@@ -130,6 +130,7 @@ fun ViewerScreen(file: File, prefs: Prefs, onBack: () -> Unit, onEdit: () -> Uni
     var talking by remember { mutableStateOf(false) }
     var audiobook by remember { mutableStateOf(false) }
     var collaborate by remember { mutableStateOf(false) }
+    val uploadToGoogle = rememberUploadToGoogle(prefs)
     if (collaborate) CollaborateDialog(file, prefs, onDismiss = { collaborate = false })
     if (audiobook) AudiobookDialog(file, prefs, onDismiss = { audiobook = false })
     val scope = rememberCoroutineScope()
@@ -295,6 +296,8 @@ fun ViewerScreen(file: File, prefs: Prefs, onBack: () -> Unit, onEdit: () -> Uni
                             HorizontalDivider()
                             DropdownMenuItem({ Text("Share") }, { more = false; share(ctx, file) },
                                 leadingIcon = { Icon(Icons.Default.Share, null) })
+                            DropdownMenuItem({ Text(if (GoogleDrive.isUploaded(file)) "Uploaded to Google Account ✓" else "Upload to Google Account") },
+                                { more = false; uploadToGoogle(file) }, leadingIcon = { Icon(Icons.Default.CloudUpload, null) })
                             DropdownMenuItem({ Text("Collaborate") }, { more = false; collaborate = true },
                                 leadingIcon = { Icon(Icons.Default.GroupAdd, null) })
                             if (Nutrient.available) DropdownMenuItem(
