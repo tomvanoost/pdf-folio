@@ -223,6 +223,7 @@ fun HomeScreen(
             },
         ) { pad ->
             Column(Modifier.padding(pad).fillMaxSize()) {
+                UpdateBanner(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp))
                 // Continue reading: always on top (every tab), the book you read last first; the PDFs window sits below it
                 val recent = remember(prefs.progressVersion) { prefs.recent().filter { prefs.progress(it)?.let { p -> p.first + 1 < p.second } ?: true } }
                 if (recent.isNotEmpty()) ContinueReading(recent, prefs, onOpen, Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp))

@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         storageGranted.value = StorageAccess.has(this)
+        Updater.onResume(this)
     }
 
     override fun onNewIntent(intent: Intent) {
