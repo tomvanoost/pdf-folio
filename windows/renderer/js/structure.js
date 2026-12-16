@@ -31,7 +31,13 @@ function runningHeaders(lines) {
   return new Set([...seen].filter(([, v]) => v >= 3 && v >= pages.length * 0.3).map(([k]) => k));
 }
 
-const speakerRe = /^\p{Lu}[\p{Lu}'’\-]{1,19}$/u;
+const speakerRe = /^\p{Lu}[\p{Lu}'’\-]{1,19}(?: \p{Lu}[\p{Lu}'’\-]{0,19}){0,2}$/u; // 1 to 3 words in capitals
+const SAYS = { nl: 'zegt', en: 'says', de: 'sagt', fr: 'dit', es: 'dice' };
+/** Speech bubble: the message first, then who says it ("… kan dat! zegt De verkoper."). */
+function withSpeaker(text, name, verb) {
+  if (/[!?…]+["”’)\]]*$/.test(text)) return `${text} ${verb} ${name}.`;
+  return `${text.replace(/[.,;:]+$/, '')}, ${verb} ${name}.`;
+}
 /** lines: { pageIndex: [line] } → { pages: { pageIndex: [{heading, text}] }, chapters: [{title, page, level}] } */
 export function analyze(lines) {
   const all = Object.values(lines).flat();
@@ -39,13 +45,14 @@ export function analyze(lines) {
   const body = bodySize(all);
   const boldBody = all.reduce((s, l) => s + (l.bold ? l.text.length : 0), 0) > all.reduce((s, l) => s + l.text.length, 0) / 2;
   const furniture = runningHeaders(lines);
+  const says = SAYS[language(all.slice(0, 3000).map((l) => l.text).join(' '))] || 'says';
   const pages = {}, chapters = [];
   for (const p of Object.keys(lines).map(Number).sort((a, b) => a - b)) {
     const ls = [...lines[p]].sort((a, b) => a.top - b.top || a.left - b.left);
     const blocks = [];
     let para = '', heading = '', prev = null, speaker = '';
     const maxRight = Math.max(0, ...ls.map((l) => l.right));
-    const flushPara = () => { if (para.trim()) { blocks.push({ heading: false, text: (speaker ? speaker + ': ' : '') + para.trim() }); speaker = ''; } para = ''; };
+    const flushPara = () => { if (para.trim()) { blocks.push({ heading: false, text: speaker ? withSpeaker(para.trim(), speaker, says) : para.trim() }); speaker = ''; } para = ''; };
     const flushHeading = () => {
       const h = heading.trim();
       if (h) { blocks.push({ heading: true, text: h }); chapters.push({ title: h.slice(0, 90), page: p, level: chapterStart.test(h) || namedSection.test(h) ? 0 : 1 }); }
@@ -57,9 +64,9 @@ export function analyze(lines) {
       const big = l.fontSize >= body * 1.25;
       const edge = i < 2 || i >= ls.length - 2;
       if (edge && !big && (pageNumber.test(t) || furniture.has(norm(t)))) return;
-      // a single ALL-CAPS name above a speech bubble (comics, plays): read as "Name: …", not as a heading
+      // a name in capitals (1 to 3 words) above a speech bubble: read after the message ("…, zegt Naam."), not as a heading
       const nx = ls[i + 1];
-      if (speakerRe.test(t) && !big && nx && nx.text.trim() && !chapterStart.test(t) && !namedSection.test(t) &&
+      if (speakerRe.test(t) && l.fontSize < body * 1.6 && nx && nx.text.trim() && !chapterStart.test(t) && !namedSection.test(t) &&
           nx.top - l.bottom < l.fontSize * 1.5 &&
           (/\p{Ll}/u.test(nx.text) || !!nx.bold !== !!l.bold || Math.abs(nx.fontSize - l.fontSize) > 0.5)) {
         flushPara(); flushHeading();
@@ -85,10 +92,10 @@ export function analyze(lines) {
       } else {
         flushHeading();
         const pv = prev;
-        const newPara = pv && para && (
+        const newPara = pv && para && (speaker ? l.top - pv.bottom > l.fontSize * 0.9 : (
           l.top - pv.bottom > l.fontSize * 0.9 ||
           ('.!?"”:'.includes(pv.text.trimEnd().slice(-1)) && pv.right < maxRight - body * 4) ||
-          (l.left - pv.left > body * 1.2 && '.!?"”'.includes(pv.text.trimEnd().slice(-1))));
+          (l.left - pv.left > body * 1.2 && '.!?"”'.includes(pv.text.trimEnd().slice(-1)))));
         if (newPara) flushPara();
         if (para.endsWith('-') && /^\p{Ll}/u.test(t)) para = para.slice(0, -1);
         else if (para) para += ' ';
