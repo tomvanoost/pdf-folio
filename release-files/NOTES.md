@@ -1,6 +1,6 @@
-## PDF Folio for Android 1.13.1
+## PDF Folio for Android 1.14
 
-- **Audiobooks bar**: the home screen has an Audiobooks bar, just like Continue reading. It shows every audiobook you made with Make audiobook (MP3), with how far you are, a **Download** button and **Play**.
-- **Audiobook player**: Play opens a black player screen with the PDF's cover, play/pause, a bar for the whole book, and buttons for the previous and next chapter. Chapters play one after another, also with the screen off (with controls in the notification), and your place is saved.
+- **Updates itself**: every time you start PDF Folio it checks for a newer version here and installs it right away. If the app stays open, it checks every few hours and shows **Update available** with **Update now**. After an update the app opens again.
+- The first time, Android asks you to allow PDF Folio to install updates and to tap **Update** once. On Android 12 and newer, later updates install without asking.
 
-Install: download **PDF-Folio-1.13.1.apk** below and open it on your phone. It installs over earlier versions and keeps your PDFs and settings.
+Install: download **PDF-Folio-1.14.apk** below and open it on your phone. It installs over earlier versions and keeps your PDFs, settings and audiobooks.
