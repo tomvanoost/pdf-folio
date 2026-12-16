@@ -40,6 +40,33 @@ object Audiobooks {
     fun isDone(ctx: Context, pdf: File) = File(folderFor(ctx, pdf), ".done").exists()
     fun running(pdf: File) = progress.containsKey(pdf.absolutePath)
 
+    /** An audiobook on this phone: its folder of MP3s and, when known, the PDF it was made from. */
+    data class Made(val folder: File, val chapters: List<File>, val done: Boolean, val source: File?) {
+        val title: String get() = folder.name
+    }
+
+    /** Every audiobook made so far (also ones still being made), newest first. */
+    fun all(ctx: Context, library: File? = null): List<Made> {
+        val dirs = File(ctx.filesDir, "audiobooks").listFiles { f -> f.isDirectory }.orEmpty()
+        var byName: Map<String, File>? = null
+        return dirs.mapNotNull { d ->
+            val ch = d.listFiles { f -> f.name.endsWith(".mp3") }?.sortedBy { it.name }.orEmpty()
+            if (ch.isEmpty()) return@mapNotNull null
+            val marker = File(d, ".source")
+            var src = marker.takeIf { it.exists() }?.readText()?.trim()?.let(::File)?.takeIf { it.exists() }
+            if (src == null && library != null) {
+                // made before the PDF was remembered: find the PDF with the same name in the library
+                if (byName == null) byName = library.walkTopDown().maxDepth(3)
+                    .filter { it.isFile && it.extension.equals("pdf", true) }.associateBy { safe(it.nameWithoutExtension) }
+                src = byName!![d.name]?.also { runCatching { marker.writeText(it.absolutePath) } }
+            }
+            Made(d, ch, File(d, ".done").exists(), src)
+        }.sortedByDescending { it.chapters.maxOf { f -> f.lastModified() } }
+    }
+
+    /** The PDF an audiobook folder is being made from, if it is being made right now. */
+    fun runningFor(m: Made) = m.source?.let { running(it) } == true
+
     fun cancel(ctx: Context, pdf: File) {
         jobs.remove(pdf.absolutePath)?.cancel(); progress.remove(pdf.absolutePath); status.remove(pdf.absolutePath)
         VoiceDownloadService.update(ctx.applicationContext)
@@ -85,6 +112,7 @@ object Audiobooks {
                 }
                 val secs = sections(pdf, analysis, pageCount)
                 val folder = folderFor(app, pdf).apply { mkdirs() }
+                File(folder, ".source").writeText(pdf.absolutePath)
                 File(folder, ".done").delete()
                 // speech for every chapter, to know the total work
                 val work = secs.map { s -> (s.from until s.to).flatMap { buildSpeechParts(analysis.pages[it].orEmpty(), true) } }
@@ -144,11 +172,12 @@ object Audiobooks {
     }
 
     /** Zips the book's folder (one MP3 per chapter) into the cache, for sharing or saving. */
-    fun zip(ctx: Context, pdf: File): File {
-        val folder = folderFor(ctx, pdf)
+    fun zip(ctx: Context, pdf: File): File = zipFolder(ctx, folderFor(ctx, pdf))
+
+    fun zipFolder(ctx: Context, folder: File): File {
         val z = File(File(ctx.cacheDir, "audiobooks").apply { mkdirs() }, "${folder.name} (audiobook).zip")
         ZipOutputStream(z.outputStream().buffered()).use { zip ->
-            for (f in chapters(ctx, pdf)) {
+            for (f in folder.listFiles { f -> f.name.endsWith(".mp3") }?.sortedBy { it.name }.orEmpty()) {
                 // MP3 is already compressed: store it
                 val e = ZipEntry("${folder.name}/${f.name}").apply {
                     method = ZipEntry.STORED; size = f.length(); compressedSize = f.length()
@@ -161,8 +190,10 @@ object Audiobooks {
     }
 
     /** Saves the zip in the phone's Downloads folder; returns where. */
-    fun download(ctx: Context, pdf: File): String {
-        val z = zip(ctx, pdf)
+    fun download(ctx: Context, pdf: File): String = downloadFolder(ctx, folderFor(ctx, pdf))
+
+    fun downloadFolder(ctx: Context, folder: File): String {
+        val z = zipFolder(ctx, folder)
         if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, z.name); put(MediaStore.Downloads.MIME_TYPE, "application/zip")

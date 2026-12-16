@@ -40,6 +40,7 @@ sealed interface Screen {
     data object Settings : Screen
     data class Viewer(val file: File, val saveTarget: File? = null) : Screen
     data class Editor(val file: File, val target: File, val ai: Boolean = false) : Screen
+    data class Audiobook(val folder: File) : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -195,7 +196,9 @@ fun App(prefs: Prefs, granted: Boolean, recheck: () -> Unit, externalFile: Mutab
                 onEdit = { push(Screen.Editor(it, it)) },
                 onSettings = { push(Screen.Settings) },
                 onCreateAi = { push(Screen.Editor(it, it, ai = true)) },
+                onPlayAudiobook = { push(Screen.Audiobook(it)) },
             )
+            is Screen.Audiobook -> AudiobookPlayerScreen(top.folder, prefs, onBack = ::pop)
             Screen.Settings -> SettingsScreen(prefs, onBack = ::pop)
             is Screen.Viewer -> ViewerScreen(
                 file = top.file, prefs = prefs, onBack = ::pop,

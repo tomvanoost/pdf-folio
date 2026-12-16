@@ -1,0 +1,484 @@
+package app.pdffolio
+
+import android.Manifest
+import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/** Where you are in an audiobook, and how long its chapters are; kept in small files in the book's folder. */
+object AudiobookProgress {
+    data class Place(val chapter: Int = 0, val positionMs: Long = 0, val finished: Boolean = false, val at: Long = 0) {
+        val started get() = at > 0 && (chapter > 0 || positionMs > 0)
+    }
+
+    /** Bumped on every save, so screens that show progress can refresh. */
+    var version by mutableIntStateOf(0)
+        private set
+
+    fun chapters(folder: File) = folder.listFiles { f -> f.name.endsWith(".mp3") }?.sortedBy { it.name }.orEmpty()
+
+    fun place(folder: File): Place = runCatching {
+        val o = JSONObject(File(folder, ".progress").readText())
+        Place(o.optInt("chapter"), o.optLong("positionMs"), o.optBoolean("finished"), o.optLong("at"))
+    }.getOrDefault(Place())
+
+    @Synchronized
+    fun save(folder: File, chapter: Int, positionMs: Long, finished: Boolean) {
+        if (!folder.isDirectory) return
+        val o = JSONObject().put("chapter", chapter).put("positionMs", positionMs.coerceAtLeast(0))
+            .put("finished", finished).put("at", System.currentTimeMillis())
+        runCatching { File(folder, ".progress").writeText(o.toString()) }
+        Handler(Looper.getMainLooper()).post { version++ }
+    }
+
+    /** Chapter lengths in ms, measured once and remembered. */
+    @Synchronized
+    fun durations(folder: File): List<Long> {
+        val files = chapters(folder)
+        val cache = File(folder, ".durations")
+        val known = runCatching {
+            val o = JSONObject(cache.readText())
+            files.map { f -> o.getLong(f.name) }
+        }.getOrNull()
+        if (known != null) return known
+        val list = files.map { f ->
+            runCatching {
+                MediaMetadataRetriever().run {
+                    try { setDataSource(f.absolutePath); extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L }
+                    finally { release() }
+                }
+            }.getOrDefault(0L)
+        }
+        // only remember a finished book's lengths: chapters still being made would change
+        if (File(folder, ".done").exists()) runCatching {
+            val o = JSONObject(); files.forEachIndexed { i, f -> o.put(f.name, list[i]) }; cache.writeText(o.toString())
+        }
+        return list
+    }
+
+    /** A chapter's title from its file name: "03 - The Storm.mp3" is "The Storm". */
+    fun chapterTitle(f: File) = f.nameWithoutExtension.replace(Regex("^\\d+\\s*-\\s*"), "").ifBlank { f.nameWithoutExtension }
+}
+
+/** Plays an audiobook's chapters one after another, also with the screen off, and keeps saving where you are. */
+class AudiobookService : MediaSessionService() {
+    private var session: MediaSession? = null
+    private lateinit var player: ExoPlayer
+    private val handler = Handler(Looper.getMainLooper())
+    private val saver = object : Runnable {
+        override fun run() {
+            if (player.isPlaying) save()
+            handler.postDelayed(this, 5_000)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        player = ExoPlayer.Builder(this)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) = save()
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = save()
+            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) save() }
+        })
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        session = MediaSession.Builder(this, player)
+            .setId("audiobooks")
+            .setSessionActivity(open)
+            .setCallback(object : MediaSession.Callback {
+                override fun onAddMediaItems(
+                    mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>,
+                ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(mediaItems.map { resolve(it) }.toMutableList())
+            })
+            .build()
+        handler.post(saver)
+    }
+
+    private fun resolve(item: MediaItem): MediaItem {
+        val (folder, index) = parse(item) ?: return item
+        val file = AudiobookProgress.chapters(folder).getOrNull(index) ?: return item
+        val cover = File(folder, ".cover.jpg").takeIf { it.exists() }
+        return item.buildUpon()
+            .setUri(Uri.fromFile(file))
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(AudiobookProgress.chapterTitle(file))
+                    .setArtist(folder.name).setAlbumTitle(folder.name)
+                    .setArtworkUri(cover?.let { Uri.fromFile(it) })
+                    .build()
+            ).build()
+    }
+
+    private fun save() {
+        val (folder, index) = parse(player.currentMediaItem) ?: return
+        AudiobookProgress.save(folder, index, player.currentPosition, player.playbackState == Player.STATE_ENDED)
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!player.playWhenReady || player.mediaItemCount == 0) { save(); stopSelf() }
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        save()
+        session?.release(); player.release(); session = null
+        super.onDestroy()
+    }
+
+    companion object {
+        fun mediaId(folder: File, index: Int) = "${folder.absolutePath}|$index"
+        fun parse(item: MediaItem?): Pair<File, Int>? {
+            val id = item?.mediaId ?: return null
+            val cut = id.lastIndexOf('|').takeIf { it > 0 } ?: return null
+            return File(id.substring(0, cut)) to (id.substring(cut + 1).toIntOrNull() ?: return null)
+        }
+    }
+}
+
+/** The PDF's first page as the audiobook's cover; saved in the folder so the notification can show it too. */
+@Composable
+private fun rememberCover(book: Audiobooks.Made, widthPx: Int): Bitmap? {
+    val bmp by produceState<Bitmap?>(null, book.folder, book.source) {
+        val src = book.source ?: return@produceState
+        value = Thumbs.load(src, widthPx)?.also { b ->
+            withContext(Dispatchers.IO) {
+                val f = File(book.folder, ".cover.jpg")
+                if (!f.exists()) runCatching { f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) } }
+            }
+        }
+    }
+    return bmp
+}
+
+@Composable
+private fun BookCover(book: Audiobooks.Made, modifier: Modifier, widthPx: Int = 360, iconSize: Int = 44) {
+    val bmp = rememberCover(book, widthPx)
+    if (bmp != null) {
+        Box(modifier.background(Color.White)) {
+            Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
+        }
+    } else {
+        Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF3A2A55), Color(0xFF1A1A24)))), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Headphones, null, tint = Color(0xFFFFB74D), modifier = Modifier.size(iconSize.dp))
+        }
+    }
+}
+
+fun formatTime(ms: Long): String {
+    val s = ms / 1000; val h = s / 3600; val m = (s % 3600) / 60; val sec = s % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+}
+
+/** The Audiobooks tab of the library: every audiobook you made, with Play and Download. */
+@Composable
+fun AudiobookShelf(prefs: Prefs, onPlay: (File) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val running = Audiobooks.progress.keys.toSet()
+    val books by produceState<List<Audiobooks.Made>?>(null, running, AudiobookProgress.version) {
+        value = withContext(Dispatchers.IO) { Audiobooks.all(ctx, prefs.rootFolder) }
+    }
+    var saving by remember { mutableStateOf<File?>(null) }
+    val list = books ?: return
+    if (list.isEmpty()) {
+        Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(88.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.LibraryMusic, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("No audiobooks yet", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(6.dp))
+            Text("Open a PDF, tap ⋮ and choose Make audiobook (MP3). It shows up here when it's ready.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
+        return
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(150.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(list, key = { it.folder.absolutePath }) { book ->
+            val making = Audiobooks.runningFor(book)
+            val durations by produceState(emptyList<Long>(), book.folder, book.chapters.size) {
+                value = withContext(Dispatchers.IO) { AudiobookProgress.durations(book.folder) }
+            }
+            val place = remember(book.folder, AudiobookProgress.version) { AudiobookProgress.place(book.folder) }
+            val total = durations.sum()
+            Column(Modifier.clip(RoundedCornerShape(16.dp)).clickable { onPlay(book.folder) }.padding(4.dp)) {
+                Box {
+                    BookCover(book, Modifier.fillMaxWidth().aspectRatio(0.78f).clip(RoundedCornerShape(14.dp)))
+                    Surface(
+                        shape = CircleShape, color = MaterialTheme.colorScheme.primary, shadowElevation = 4.dp,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(44.dp),
+                        onClick = { onPlay(book.folder) },
+                    ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.PlayArrow, "Play", tint = MaterialTheme.colorScheme.onPrimary) } }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(book.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    when {
+                        making -> "Being made · ${((Audiobooks.progress[book.source?.absolutePath] ?: 0f) * 100).toInt()}%"
+                        !book.done -> "${book.chapters.size} chapters so far"
+                        else -> "${book.chapters.size} chapter${if (book.chapters.size == 1) "" else "s"}" + if (total > 0) " · ${formatTime(total)}" else ""
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if ((place.started || place.finished) && total > 0) {
+                    val done = if (place.finished) total else durations.take(place.chapter).sum() + place.positionMs
+                    Spacer(Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { (done.toFloat() / total).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                        drawStopIndicator = {}, gapSize = 0.dp,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                OutlinedButton(
+                    onClick = {
+                        saving = book.folder
+                        scope.launch {
+                            val r = withContext(Dispatchers.IO) { runCatching { Audiobooks.downloadFolder(ctx, book.folder) } }
+                            saving = null
+                            Toast.makeText(ctx, r.fold({ "Saved to $it" }, { it.message ?: "Couldn't save the audiobook" }), Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    enabled = saving == null && !making,
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    modifier = Modifier.fillMaxWidth().height(36.dp),
+                ) {
+                    if (saving == book.folder) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    else Icon(Icons.Default.Download, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp)); Text("Download", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+/** Connects to the audiobook player while the screen is shown. */
+@Composable
+private fun rememberAudiobookController(): MediaController? {
+    val ctx = LocalContext.current
+    var controller by remember { mutableStateOf<MediaController?>(null) }
+    DisposableEffect(Unit) {
+        val f = MediaController.Builder(ctx, SessionToken(ctx, ComponentName(ctx, AudiobookService::class.java))).buildAsync()
+        f.addListener({ controller = runCatching { f.get() }.getOrNull() }, ContextCompat.getMainExecutor(ctx))
+        onDispose { controller = null; MediaController.releaseFuture(f) }
+    }
+    return controller
+}
+
+/** Black player screen: cover, play/pause, a bar for the whole book, and previous/next chapter. */
+@Composable
+fun AudiobookPlayerScreen(folder: File, prefs: Prefs, onBack: () -> Unit, controllerOverride: MediaController? = null, preview: Boolean = false) {
+    val ctx = LocalContext.current
+    val controller = if (preview) controllerOverride else rememberAudiobookController()
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val book by produceState<Audiobooks.Made?>(null, folder) {
+        value = withContext(Dispatchers.IO) { Audiobooks.all(ctx, prefs.rootFolder).firstOrNull { it.folder == folder } }
+    }
+    val durations by produceState(emptyList<Long>(), folder, book?.chapters?.size) {
+        value = withContext(Dispatchers.IO) { AudiobookProgress.durations(folder) }
+    }
+    val chapters = book?.chapters ?: AudiobookProgress.chapters(folder)
+    if (chapters.isEmpty()) { Box(Modifier.fillMaxSize().background(Color.Black)); return }
+
+    var loaded by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(false) }
+    var ended by remember { mutableStateOf(false) }
+    val saved0 = remember(folder) { AudiobookProgress.place(folder) }
+    var index by remember { mutableIntStateOf(saved0.chapter) }
+    var position by remember { mutableLongStateOf(saved0.positionMs) }
+    LaunchedEffect(controller, folder) {
+        while (true) {
+            val c = controller
+            val mine = c != null && AudiobookService.parse(c.currentMediaItem)?.first == folder
+            loaded = mine
+            if (c != null && mine) {
+                playing = c.isPlaying; ended = c.playbackState == Player.STATE_ENDED
+                index = c.currentMediaItemIndex; position = c.currentPosition.coerceAtLeast(0)
+            } else {
+                val p = AudiobookProgress.place(folder)
+                playing = false; ended = p.finished; index = p.chapter; position = p.positionMs
+            }
+            delay(250)
+        }
+    }
+
+    fun ensureLoaded(c: MediaController) {
+        if (AudiobookService.parse(c.currentMediaItem)?.first == folder) return
+        AudiobookService.parse(c.currentMediaItem)?.let { (other, i) ->
+            AudiobookProgress.save(other, i, c.currentPosition, c.playbackState == Player.STATE_ENDED)
+        }
+        val p = AudiobookProgress.place(folder)
+        val items = chapters.indices.map { MediaItem.Builder().setMediaId(AudiobookService.mediaId(folder, it)).build() }
+        if (p.finished || p.chapter >= items.size) c.setMediaItems(items, 0, 0) else c.setMediaItems(items, p.chapter, p.positionMs)
+        c.prepare()
+        loaded = true
+    }
+
+    val total = durations.sum()
+    fun start(i: Int) = durations.take(i.coerceAtLeast(0)).sum()
+    fun locate(ms: Long): Pair<Int, Long> {
+        var rest = ms.coerceAtLeast(0)
+        durations.forEachIndexed { i, d -> if (rest < d || i == durations.lastIndex) return i to rest.coerceAtMost(d); rest -= d }
+        return 0 to 0L
+    }
+    val shownIndex = index.coerceIn(0, chapters.lastIndex)
+    val elapsed = if (ended) total else start(shownIndex) + position
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val fraction = dragging ?: if (total > 0) (elapsed.toFloat() / total).coerceIn(0f, 1f) else 0f
+    val shownElapsed = dragging?.let { (it * total).toLong() } ?: elapsed
+    val shownChapter = dragging?.let { locate((it * total).toLong()).first } ?: shownIndex
+    val accent = Color(0xFFFFB74D)
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Column(
+            Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                IconButton(onClick = onBack, modifier = Modifier.offset(x = (-12).dp)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
+                }
+            }
+            // The cover takes the room that is left, so the controls always fit on screen.
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                val h = minOf(maxHeight, 420.dp); val w = minOf(maxWidth, h * 0.78f)
+                val b = book
+                if (b != null) BookCover(b, Modifier.size(w, w / 0.78f).clip(RoundedCornerShape(18.dp)), widthPx = 720, iconSize = 96)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(folder.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(6.dp))
+            Text("Chapter ${shownChapter + 1} of ${chapters.size} · ${AudiobookProgress.chapterTitle(chapters[shownChapter])}",
+                color = Color.White.copy(alpha = 0.65f), fontSize = 15.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(24.dp))
+            Slider(
+                value = fraction,
+                onValueChange = { dragging = it },
+                onValueChangeFinished = {
+                    val c = controller; val d = dragging
+                    if (c != null && d != null) { val (i, pos) = locate((d * total).toLong()); ensureLoaded(c); c.seekTo(i, pos); index = i; position = pos; ended = false }
+                    dragging = null
+                },
+                enabled = controller != null && total > 0,
+                colors = SliderDefaults.colors(
+                    thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                    disabledThumbColor = accent, disabledActiveTrackColor = accent, disabledInactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(Modifier.fillMaxWidth()) {
+                Text(formatTime(shownElapsed), color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                Spacer(Modifier.weight(1f))
+                Text("-" + formatTime((total - shownElapsed).coerceAtLeast(0)), color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(24.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = {
+                    val c = controller ?: return@IconButton
+                    ensureLoaded(c); c.seekTo((c.currentMediaItemIndex - 1).coerceAtLeast(0), 0)
+                }, enabled = controller != null, modifier = Modifier.size(64.dp)) {
+                    Icon(Icons.Default.SkipPrevious, "Previous chapter", tint = Color.White, modifier = Modifier.size(44.dp))
+                }
+                IconButton(
+                    onClick = {
+                        val c = controller ?: return@IconButton
+                        if (Build.VERSION.SDK_INT >= 33 &&
+                            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                        ) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        ensureLoaded(c)
+                        when {
+                            c.playbackState == Player.STATE_ENDED -> { c.seekTo(0, 0); c.play() }
+                            c.isPlaying -> c.pause()
+                            else -> c.play()
+                        }
+                    },
+                    enabled = controller != null,
+                    modifier = Modifier.size(88.dp).clip(CircleShape).background(accent),
+                ) {
+                    Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Pause" else "Play",
+                        tint = Color(0xFF2A1800), modifier = Modifier.size(52.dp))
+                }
+                IconButton(onClick = {
+                    val c = controller ?: return@IconButton
+                    ensureLoaded(c); if (c.hasNextMediaItem()) c.seekTo(c.currentMediaItemIndex + 1, 0)
+                }, enabled = controller != null && shownIndex < chapters.lastIndex, modifier = Modifier.size(64.dp)) {
+                    Icon(Icons.Default.SkipNext, "Next chapter", tint = Color.White, modifier = Modifier.size(44.dp))
+                }
+            }
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+}

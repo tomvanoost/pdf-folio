@@ -67,6 +67,28 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
 
+/** The library tab that lists the audiobooks made from PDFs (not a folder on disk). */
+internal const val AUDIOBOOKS_TAB = "#audiobooks"
+
+@Composable
+private fun AudiobooksTab(count: Int, selected: Boolean, onClick: () -> Unit) {
+    val bg by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh, label = "tab")
+    val fg = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(bg).clickable(onClick = onClick)
+            .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Default.Headphones, null, Modifier.size(18.dp), tint = fg)
+        Spacer(Modifier.width(6.dp))
+        Text("Audiobooks", style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
+        Spacer(Modifier.width(6.dp))
+        Box(Modifier.clip(CircleShape).background(fg.copy(alpha = 0.16f)).padding(horizontal = 7.dp, vertical = 1.dp)) {
+            Text("$count", style = MaterialTheme.typography.labelSmall, color = fg)
+        }
+    }
+}
+
 private sealed interface HomeDialog {
     data object NewPdf : HomeDialog
     data object NewFolder : HomeDialog
@@ -89,6 +111,7 @@ fun HomeScreen(
     onEdit: (File) -> Unit,
     onSettings: () -> Unit,
     onCreateAi: (File) -> Unit = onEdit,
+    onPlayAudiobook: (File) -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -120,11 +143,17 @@ fun HomeScreen(
     val seriesGroups = remember(lib.pdfs, partsVersion) { BookParts.groups(lib.pdfs) }
     // If the selected folder disappeared (renamed/deleted), go back to Unsorted.
     LaunchedEffect(lib) {
-        if (!lib.loading && tabPath != root.absolutePath && lib.folders.none { it.first.absolutePath == tabPath }) {
+        if (!lib.loading && tabPath != root.absolutePath && tabPath != AUDIOBOOKS_TAB && lib.folders.none { it.first.absolutePath == tabPath }) {
             tabPath = root.absolutePath
         }
     }
     val current = File(tabPath)
+    val onAudiobooks = tabPath == AUDIOBOOKS_TAB
+    val audiobookCount by produceState(0, Audiobooks.progress.size, refresh) {
+        value = withContext(Dispatchers.IO) {
+            File(ctx.filesDir, "audiobooks").listFiles { f -> f.isDirectory && f.listFiles { m -> m.name.endsWith(".mp3") }?.isNotEmpty() == true }?.size ?: 0
+        }
+    }
     val unsortedCount = remember(lib, tabPath) { if (tabPath == root.absolutePath) lib.pdfs.size else FileOps.countPdfs(root) }
 
     // --- drag a PDF onto a folder tab ---
@@ -241,7 +270,7 @@ fun HomeScreen(
                             Column(Modifier.weight(1f)) {
                                 Text("PDFs", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "${lib.pdfs.size} in ${label(current)}",
+                                    if (onAudiobooks) "$audiobookCount audiobook${if (audiobookCount == 1) "" else "s"}" else "${lib.pdfs.size} in ${label(current)}",
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -255,12 +284,14 @@ fun HomeScreen(
                             root = root, folders = lib.folders, unsortedCount = unsortedCount, selected = tabPath,
                             hover = hoverTarget, dragging = dragFile != null, dropTargets = dropTargets,
                             onSelect = { tabPath = it.absolutePath },
+                            audiobookCount = audiobookCount, onAudiobooks = { tabPath = AUDIOBOOKS_TAB },
                             onNewFolder = { dialog = HomeDialog.NewFolder },
                             onRename = { dialog = HomeDialog.Rename(it) },
                             onDelete = { dialog = HomeDialog.Delete(it) },
                         )
                         HorizontalDivider(Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                         when {
+                            onAudiobooks -> AudiobookShelf(prefs, onPlayAudiobook)
                             !root.exists() -> EmptyState(Icons.Default.FolderOff, "Folder not found",
                                 "${root.absolutePath}\nPick another folder in Settings.")
                             !lib.loading && lib.pdfs.isEmpty() -> EmptyState(
@@ -458,6 +489,7 @@ private fun FolderTabs(
     root: File, folders: List<Pair<File, Int>>, unsortedCount: Int, selected: String, hover: String?,
     dragging: Boolean, dropTargets: MutableMap<String, Rect>,
     onSelect: (File) -> Unit, onNewFolder: () -> Unit, onRename: (File) -> Unit, onDelete: (File) -> Unit,
+    audiobookCount: Int = 0, onAudiobooks: () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     LazyRow(
@@ -470,6 +502,7 @@ private fun FolderTabs(
             FolderTab(root, "Unsorted", Icons.Default.Inbox, unsortedCount, selected == root.absolutePath,
                 hover == root.absolutePath, dragging, dropTargets, { onSelect(root) }, null, null)
         }
+        item(key = AUDIOBOOKS_TAB) { AudiobooksTab(audiobookCount, selected == AUDIOBOOKS_TAB, onAudiobooks) }
         items(folders, key = { it.first.absolutePath }) { (f, n) ->
             FolderTab(f, f.name, Icons.Default.Folder, n, selected == f.absolutePath, hover == f.absolutePath,
                 dragging, dropTargets, { onSelect(f) }, { onRename(f) }, { onDelete(f) })
