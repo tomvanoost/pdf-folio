@@ -1,0 +1,7 @@
+# Copy to local.properties and fill in. Never commit local.properties.
+sdk.dir=/path/to/Android/sdk
+# Release signing (keep the keystore outside git)
+signing.storeFile=keystore/audiobooks.jks
+signing.storePassword=
+signing.keyAlias=
+signing.keyPassword=

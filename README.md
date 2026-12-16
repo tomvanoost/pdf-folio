@@ -25,3 +25,9 @@ Release builds are signed only when the `signing.*` values are set.
 
 **Windows:** `cd windows && npm install && node tools/make-keys.js && npm run dist`
 (see `package.json` for the scripts).
+
+## AudioBooks (Android)
+
+`audiobooks/` is a separate small Android app: upload a ZIP of MP3s and listen to it as an
+audiobook, chapter after chapter, with your place saved. Build it like PDF Folio:
+`cd audiobooks && gradle assembleRelease` (signing values in `audiobooks/local.properties`).
