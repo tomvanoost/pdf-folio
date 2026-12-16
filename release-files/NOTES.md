@@ -1,5 +1,5 @@
-## PDF Folio for Android 1.12.1
+## PDF Folio for Windows 1.1.1
 
-- **Speech bubbles**: read-aloud and audiobooks now read the text in speech bubbles (comics, illustrated books) in the right order.
+- **Speech bubbles**: read-aloud now reads the text in speech bubbles, the same way as Android 1.12.1.
 
-Install: download **PDF-Folio-1.12.1.apk** below and open it on your Android phone (allow installs from unknown sources if asked). It updates an existing PDF Folio install.
+Install: download **PDF-Folio-1.1.1-Windows.exe** below and run it. It is portable (no installer) and not code-signed, so Windows SmartScreen may ask you to confirm: click More info, then Run anyway.
