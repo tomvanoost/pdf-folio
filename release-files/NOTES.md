@@ -1,5 +1,6 @@
-## PDF Folio for Windows 1.1.1
+## PDF Folio for Android 1.13
 
-- **Speech bubbles**: read-aloud now reads the text in speech bubbles, the same way as Android 1.12.1.
+- **Audiobooks tab**: the library has a new Audiobooks tab next to Unsorted. It lists every audiobook you made with Make audiobook (MP3), each with **Play** and **Download**.
+- **Audiobook player**: Play opens a black player screen with the PDF's cover, play/pause, a bar for the whole book, and buttons for the previous and next chapter. Chapters play one after another, also with the screen off (with controls in the notification), and your place is saved.
 
-Install: download **PDF-Folio-1.1.1-Windows.exe** below and run it. It is portable (no installer) and not code-signed, so Windows SmartScreen may ask you to confirm: click More info, then Run anyway.
+Install: download **PDF-Folio-1.13.apk** below and open it on your phone. It installs over 1.12.1 and keeps your PDFs and settings.
