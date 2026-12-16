@@ -1,7 +1,8 @@
-## PDF Folio for Android 1.15
+## PDF Folio for Android 1.16
 
-- **Google account**: tap the account button at the top of the library to sign in with Google. Your PDFs are saved in your Google Drive, in a folder called *PDF Folio*, and kept up to date.
-- **Collaborate**: in a PDF's ⋮ menu, choose Collaborate, type someone's e-mail address and tap Invite. They get an e-mail and can view and edit the PDF.
-- **Shared PDFs**: a new bar on the home screen, like Continue reading, shows every PDF shared with you. Tap one to open it. Your changes are saved back to Google Drive.
+- **Upload to Google Account**: in a PDF's ⋮ menu. The PDF is saved in your Google Drive (folder *PDF Folio*) and kept up to date when you change it.
+- **Account PDFs**: a new bar on the home screen with every PDF in your Google account. On another phone or tablet with the same account, tap one to get it there. Changes go both ways.
+- PDF Folio no longer uploads your whole library by itself. Only the PDFs you upload go to your account.
+- The bars at the top of the home screen now scroll, so the PDFs window always keeps its room.
 
-Install: if you have 1.14, PDF Folio offers this update by itself. Otherwise, download **PDF-Folio-1.15.apk** below and open it on your phone.
+Install: PDF Folio offers this update by itself, or download **PDF-Folio-1.16.apk** below.
