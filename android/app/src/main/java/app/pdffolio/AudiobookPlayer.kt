@@ -19,9 +19,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,6 +31,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -235,89 +235,76 @@ fun formatTime(ms: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
 
-/** The Audiobooks tab of the library: every audiobook you made, with Play and Download. */
+/** The Audiobooks bar on the home screen, like Continue reading: every audiobook made from a PDF, with Play and Download. */
 @Composable
-fun AudiobookShelf(prefs: Prefs, onPlay: (File) -> Unit) {
+fun AudiobookBar(prefs: Prefs, onPlay: (File) -> Unit, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val running = Audiobooks.progress.keys.toSet()
-    val books by produceState<List<Audiobooks.Made>?>(null, running, AudiobookProgress.version) {
+    val books by produceState(emptyList<Audiobooks.Made>(), running, AudiobookProgress.version) {
         value = withContext(Dispatchers.IO) { Audiobooks.all(ctx, prefs.rootFolder) }
     }
+    if (books.isEmpty()) return
     var saving by remember { mutableStateOf<File?>(null) }
-    val list = books ?: return
-    if (list.isEmpty()) {
-        Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(88.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.LibraryMusic, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-            Spacer(Modifier.height(16.dp))
-            Text("No audiobooks yet", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(6.dp))
-            Text("Open a PDF, tap ⋮ and choose Make audiobook (MP3). It shows up here when it's ready.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    Column(modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Headphones, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(8.dp))
+            Text("Audiobooks", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("  · ${books.size}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        return
-    }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(150.dp),
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        items(list, key = { it.folder.absolutePath }) { book ->
-            val making = Audiobooks.runningFor(book)
-            val durations by produceState(emptyList<Long>(), book.folder, book.chapters.size) {
-                value = withContext(Dispatchers.IO) { AudiobookProgress.durations(book.folder) }
-            }
-            val place = remember(book.folder, AudiobookProgress.version) { AudiobookProgress.place(book.folder) }
-            val total = durations.sum()
-            Column(Modifier.clip(RoundedCornerShape(16.dp)).clickable { onPlay(book.folder) }.padding(4.dp)) {
-                Box {
-                    BookCover(book, Modifier.fillMaxWidth().aspectRatio(0.78f).clip(RoundedCornerShape(14.dp)))
-                    Surface(
-                        shape = CircleShape, color = MaterialTheme.colorScheme.primary, shadowElevation = 4.dp,
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(44.dp),
-                        onClick = { onPlay(book.folder) },
-                    ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.PlayArrow, "Play", tint = MaterialTheme.colorScheme.onPrimary) } }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
+            items(books, key = { it.folder.absolutePath }) { book ->
+                val making = Audiobooks.runningFor(book)
+                val durations by produceState(emptyList<Long>(), book.folder, book.chapters.size) {
+                    value = withContext(Dispatchers.IO) { AudiobookProgress.durations(book.folder) }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(book.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    when {
-                        making -> "Being made · ${((Audiobooks.progress[book.source?.absolutePath] ?: 0f) * 100).toInt()}%"
-                        !book.done -> "${book.chapters.size} chapters so far"
-                        else -> "${book.chapters.size} chapter${if (book.chapters.size == 1) "" else "s"}" + if (total > 0) " · ${formatTime(total)}" else ""
-                    },
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if ((place.started || place.finished) && total > 0) {
-                    val done = if (place.finished) total else durations.take(place.chapter).sum() + place.positionMs
-                    Spacer(Modifier.height(6.dp))
-                    LinearProgressIndicator(
-                        progress = { (done.toFloat() / total).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-                        drawStopIndicator = {}, gapSize = 0.dp,
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                OutlinedButton(
-                    onClick = {
-                        saving = book.folder
-                        scope.launch {
-                            val r = withContext(Dispatchers.IO) { runCatching { Audiobooks.downloadFolder(ctx, book.folder) } }
-                            saving = null
-                            Toast.makeText(ctx, r.fold({ "Saved to $it" }, { it.message ?: "Couldn't save the audiobook" }), Toast.LENGTH_LONG).show()
-                        }
-                    },
-                    enabled = saving == null && !making,
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    modifier = Modifier.fillMaxWidth().height(36.dp),
+                val place = remember(book.folder, AudiobookProgress.version) { AudiobookProgress.place(book.folder) }
+                val total = durations.sum()
+                val done = if (place.finished) total else durations.take(place.chapter).sum() + place.positionMs
+                val onCard = MaterialTheme.colorScheme.onTertiaryContainer
+                Row(
+                    Modifier.width(290.dp).clip(RoundedCornerShape(18.dp))
+                        .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.secondaryContainer)))
+                        .clickable { onPlay(book.folder) }.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (saving == book.folder) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    else Icon(Icons.Default.Download, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp)); Text("Download", style = MaterialTheme.typography.labelLarge)
+                    BookCover(book, Modifier.width(54.dp).aspectRatio(0.72f).shadow(3.dp, RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp)), widthPx = 240, iconSize = 22)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(book.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis, color = onCard)
+                        if ((place.started || place.finished) && total > 0) {
+                            Spacer(Modifier.height(6.dp))
+                            LinearProgressIndicator(progress = { (done.toFloat() / total).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50)),
+                                color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f), drawStopIndicator = {}, gapSize = 0.dp)
+                        }
+                        Text(
+                            when {
+                                making -> "Being made · ${((Audiobooks.progress[book.source?.absolutePath] ?: 0f) * 100).toInt()}%"
+                                place.finished -> "Finished"
+                                place.started && total > 0 -> "Chapter ${place.chapter + 1} of ${book.chapters.size} · ${formatTime((total - done).coerceAtLeast(0))} left"
+                                else -> "${book.chapters.size} chapter${if (book.chapters.size == 1) "" else "s"}" + if (total > 0) " · ${formatTime(total)}" else ""
+                            },
+                            style = MaterialTheme.typography.labelSmall, color = onCard.copy(alpha = 0.8f), modifier = Modifier.padding(top = 4.dp),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            saving = book.folder
+                            scope.launch {
+                                val r = withContext(Dispatchers.IO) { runCatching { Audiobooks.downloadFolder(ctx, book.folder) } }
+                                saving = null
+                                Toast.makeText(ctx, r.fold({ "Saved to $it" }, { it.message ?: "Couldn't save the audiobook" }), Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        enabled = saving == null && !making,
+                    ) {
+                        if (saving == book.folder) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Default.Download, "Download", tint = onCard)
+                    }
+                    Icon(Icons.Default.PlayArrow, "Play", tint = MaterialTheme.colorScheme.primary)
                 }
             }
         }

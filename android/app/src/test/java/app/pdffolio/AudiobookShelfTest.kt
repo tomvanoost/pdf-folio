@@ -54,14 +54,14 @@ class AudiobookShelfTest {
         assertEquals("The Storm", AudiobookProgress.chapterTitle(AudiobookProgress.chapters(folder)[1]))
     }
 
-    @Test fun audiobooksTabOnHome() {
+    @Test fun audiobooksBarOnHome() {
         val (prefs, _) = setup()
         compose.setContent { AppTheme { HomeScreen(prefs, {}, {}, {}) } }
         compose.waitForIdle()
-        compose.onNodeWithText("Audiobooks").performClick()
-        compose.waitForIdle(); Thread.sleep(1500); compose.waitForIdle()
-        compose.onNodeWithText("The Long Road Home").assertExists()
-        compose.onNodeWithText("Download").assertExists()
+        Thread.sleep(1500); compose.waitForIdle()
+        compose.onNodeWithText("Audiobooks").assertExists()
+        compose.onNodeWithText("Chapter 2 of 3 · 1:06:40 left").assertExists()
+        compose.onNodeWithContentDescription("Download").assertExists()
         compose.onRoot().captureRoboImage("build/screenshots/home-audiobooks.png")
     }
 
