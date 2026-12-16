@@ -43,17 +43,30 @@ class AiAudioTest {
         assertTrue(t, t.contains("--- Page 2 ---") && t.contains("spliterwten"))
     }
 
-    @Test fun parsesPodcastScript() {
-        val lines = Podcasts.parse("""```json
-            {"title":"x","lines":[{"host":"A","text":"Welkom bij **de** podcast! 🎙️"},{"host":"B","text":"Waar gaat het over?"},{"host":"A","text":""}]}
-            ```""")
-        assertEquals(listOf(0 to "Welkom bij de podcast!", 1 to "Waar gaat het over?"), lines)
-        assertEquals("Ja, op pagina 2.", GeminiText.forSpeech("- **Ja**, op pagina 2."))
-    }
+    @Test fun speechTextIsClean() { assertEquals("Ja, op pagina 2.", GeminiText.forSpeech("- **Ja**, op pagina 2.")) }
 
-    @Test fun twoDifferentHostVoices() {
-        val (a, b) = Podcasts.hosts(Prefs(ctx), "nl")
-        assertNotEquals(a, b); assertEquals("nl", NeuralTts.voice(a)!!.lang); assertEquals("nl", NeuralTts.voice(b)!!.lang)
+    @Test fun audiobookChaptersAndMp3() {
+        val lines = PdfText.extract(pdf)
+        val a = DocStructure.analyze(lines)
+        val secs = Audiobooks.sections(pdf, a, 2)
+        println("SECTIONS: $secs")
+        assertTrue(secs.isNotEmpty()); assertEquals(0, secs.first().from); assertEquals(2, secs.last().to)
+        // MP3 encoding (pure Java): a second of tone becomes valid MP3 frames
+        val f = File(ctx.cacheDir, "t.mp3")
+        Mp3Writer(f, 22050).use { w ->
+            val pcm = java.nio.ByteBuffer.allocate(22050 * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until 22050) pcm.putShort((Math.sin(i * 2 * Math.PI * 440 / 22050) * 8000).toInt().toShort())
+            w.write(pcm.array()); w.silence(500)
+        }
+        val b = f.readBytes()
+        assertTrue("mp3 size ${b.size}", b.size in 4000..20000)
+        assertEquals(0xFF, b[0].toInt() and 0xFF); assertEquals(0xE0, b[1].toInt() and 0xE0)
+        // zip with a folder of chapter MP3s
+        val folder = Audiobooks.folderFor(ctx, pdf).apply { mkdirs() }
+        f.copyTo(File(folder, "01 - Pannenkoeken.mp3"), true); f.copyTo(File(folder, "02 - Erwtensoep.mp3"), true)
+        val z = Audiobooks.zip(ctx, pdf)
+        val names = java.util.zip.ZipFile(z).use { zf -> zf.entries().toList().map { it.name } }
+        assertEquals(listOf("Kookboek/01 - Pannenkoeken.mp3", "Kookboek/02 - Erwtensoep.mp3"), names)
     }
 
     private fun <T> live(f: () -> T): T {
@@ -68,14 +81,5 @@ class AiAudioTest {
             listOf(true to "Hoeveel eieren heb ik nodig voor de pannenkoeken?")) }
         println("ANSWER: $a")
         assertTrue(a, a.contains("3") || a.lowercase().contains("drie"))
-    }
-
-    @Test fun liveWritesAPodcastScript() {
-        val key = System.getProperty("gemini.key").orEmpty()
-        val raw = live { GeminiText.generate(key, "Write a 6-turn podcast in Dutch about this document for hosts Pim (A) and Nathalie (B). JSON only: {\"lines\":[{\"host\":\"A\",\"text\":\"...\"}]}\n" + GeminiText.docText(pdf),
-            listOf(true to "Write the episode now."), json = true) }
-        val lines = Podcasts.parse(raw)
-        println("SCRIPT: $lines")
-        assertTrue(lines.size >= 4); assertTrue(lines.any { it.first == 1 })
     }
 }

@@ -114,13 +114,15 @@ class VoiceDownloadService : Service() {
             ServiceCompat.startForeground(this, ID, n,
                 if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0)
         }
-        if (VoiceDownloads.progress.isEmpty()) stopSelf()
+        if (!busy()) stopSelf()
         return START_NOT_STICKY
     }
 
     companion object {
         private const val ID = 4711
         private const val CHANNEL = "voice"
+        /** Voice downloads and audiobooks being made. */
+        private fun busy() = VoiceDownloads.progress.isNotEmpty() || Audiobooks.progress.isNotEmpty()
 
         fun start(ctx: Context) {
             runCatching {
@@ -131,7 +133,7 @@ class VoiceDownloadService : Service() {
 
         fun update(ctx: Context) {
             val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
-            if (VoiceDownloads.progress.isEmpty()) {
+            if (!busy()) {
                 runCatching { ctx.stopService(Intent(ctx, VoiceDownloadService::class.java)) }
                 nm.cancel(ID)
             } else runCatching { nm.notify(ID, build(ctx)) }
@@ -141,16 +143,20 @@ class VoiceDownloadService : Service() {
             val nm = ctx.getSystemService(NotificationManager::class.java)
             if (Build.VERSION.SDK_INT >= 26 && nm?.getNotificationChannel(CHANNEL) == null)
                 nm?.createNotificationChannel(NotificationChannel(CHANNEL, "Voice downloads", NotificationManager.IMPORTANCE_LOW))
-            val entries = VoiceDownloads.progress.entries.toList()
+            val books = Audiobooks.progress.entries.toList()
+            val entries = VoiceDownloads.progress.entries.toList() + books
             val p = if (entries.isEmpty()) 1f else entries.map { it.value }.average().toFloat()
-            val title = if (entries.size == 1) "Downloading voice: " + File(entries[0].key).nameWithoutExtension
-                else "Downloading voices for ${entries.size} PDFs"
+            val title = when {
+                entries.size == 1 && books.isNotEmpty() -> "Making audiobook: " + File(books[0].key).nameWithoutExtension
+                entries.size == 1 -> "Downloading voice: " + File(entries[0].key).nameWithoutExtension
+                else -> "Making audio for ${entries.size} PDFs"
+            }
             val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             return NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle(title)
-                .setContentText("${(p * 100).toInt()}% · " + (entries.firstOrNull()?.let { VoiceDownloads.status[it.key] } ?: ""))
+                .setContentText("${(p * 100).toInt()}% · " + (entries.firstOrNull()?.let { VoiceDownloads.status[it.key] ?: Audiobooks.status[it.key] } ?: ""))
                 .setProgress(100, (p * 100).toInt(), false)
                 .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
                 .setContentIntent(open)

@@ -7,3 +7,6 @@
 -keep class com.k2fsa.sherpa.onnx.** { *; }
 -keep class com.github.csukuangfj.piper.phonemize.** { *; }
 -dontwarn org.apache.commons.compress.**
+# pure-Java MP3 encoder (audiobooks) and its javax.sound stand-in
+-keep class de.sciss.jump3r.** { *; }
+-keep class javax.sound.sampled.** { *; }

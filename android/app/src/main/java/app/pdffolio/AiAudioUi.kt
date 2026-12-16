@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.File
 
 /** Hands-free conversation about the open PDF. */
@@ -83,79 +84,99 @@ fun TalkSheet(file: File, prefs: Prefs, language: String, onDismiss: () -> Unit)
     }
 }
 
-/** Make, play and share a two-host podcast about a PDF. */
-@Composable
-fun PodcastDialog(file: File, prefs: Prefs, onDismiss: () -> Unit) {
-    val ctx = LocalContext.current
-    val path = file.absolutePath
-    val running = Podcasts.running(file)
-    val audio = Podcasts.fileFor(ctx, file)
-    var ready by remember { mutableStateOf(audio.exists()) }
-    LaunchedEffect(running) { ready = audio.exists() }
-    var player by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
-    var playing by remember { mutableStateOf(false) }
-    var pos by remember { mutableIntStateOf(0) }
-    var dur by remember { mutableIntStateOf(0) }
-    DisposableEffect(Unit) { onDispose { player?.release() } }
-    LaunchedEffect(playing) { while (playing) { pos = player?.currentPosition ?: 0; delay(300) } }
-    fun toggle() {
-        val p = player ?: android.media.MediaPlayer().also { mp ->
-            runCatching { mp.setDataSource(audio.absolutePath); mp.prepare(); dur = mp.duration; mp.setOnCompletionListener { playing = false; pos = 0 } }
-            player = mp
-        }
-        if (p.isPlaying) { p.pause(); playing = false } else { runCatching { p.start(); playing = true } }
-    }
-    fun mmss(ms: Int) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Default.Podcasts, null) },
-        title = { Text(if (running) "Making the podcast" else "Podcast") },
-        text = {
-            Column {
-                when {
-                    running -> {
-                        val p = Podcasts.progress[path] ?: 0f
-                        Text("${(p * 100).toInt()}% · ${Podcasts.status[path].orEmpty()}")
-                        LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
-                        Text("This takes a few minutes. You can keep using the app.", style = MaterialTheme.typography.bodySmall)
-                    }
-                    ready -> {
-                        Text(audio.nameWithoutExtension, fontWeight = FontWeight.Bold)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            FilledIconButton(onClick = { toggle() }) { Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Pause" else "Play") }
-                            Slider(if (dur > 0) pos.toFloat() / dur else 0f, { f -> player?.seekTo((f * dur).toInt()); pos = (f * dur).toInt() }, Modifier.weight(1f).padding(horizontal = 8.dp))
-                        }
-                        if (dur > 0) Text("${mmss(pos)} / ${mmss(dur)}", style = MaterialTheme.typography.labelSmall)
-                        Text("Saved in the app; Share sends the M4A file.", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-                    }
-                    else -> Text("One tap turns this PDF into a podcast episode: two hosts talk about what's in it, with free natural voices. " +
-                        "Gemini writes the script; the voices are made on your phone. Takes a few minutes.", style = MaterialTheme.typography.bodySmall)
-                }
-                Podcasts.errors[path]?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
-            }
-        },
-        confirmButton = {
-            when {
-                running -> TextButton(onClick = onDismiss) { Text("OK") }
-                ready -> TextButton(onClick = { shareAudio(ctx, audio) }) { Icon(Icons.Default.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Share") }
-                else -> TextButton(onClick = { Podcasts.start(ctx, prefs, file) }, enabled = prefs.aiKey.isNotBlank()) { Text("Make podcast") }
-            }
-        },
-        dismissButton = {
-            when {
-                running -> TextButton(onClick = { Podcasts.cancel(file) }) { Text("Stop") }
-                ready -> TextButton(onClick = { player?.release(); player = null; playing = false; Podcasts.start(ctx, prefs, file) }) { Text("Make new") }
-                else -> TextButton(onClick = onDismiss) { Text("Cancel") }
-            }
-        },
-    )
-}
-
 internal fun shareAudio(ctx: android.content.Context, f: File) {
     runCatching {
         val uri = FileProvider.getUriForFile(ctx, "app.pdffolio.files", f)
         val i = Intent(Intent.ACTION_SEND).apply { type = "audio/mp4"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         ctx.startActivity(Intent.createChooser(i, "Share ${f.nameWithoutExtension}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
+}
+
+/** Make an audiobook of a PDF (one MP3 per chapter) and download it as a zip. */
+@Composable
+fun AudiobookDialog(file: File, prefs: Prefs, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val path = file.absolutePath
+    val running = Audiobooks.running(file)
+    var refresh by remember { mutableIntStateOf(0) }
+    LaunchedEffect(running) { refresh++ }
+    val chapters = remember(running, refresh) { Audiobooks.chapters(ctx, file) }
+    val done = remember(running, refresh) { Audiobooks.isDone(ctx, file) }
+    var saving by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    fun mb(b: Long) = "%.1f MB".format(java.util.Locale.US, b / 1_000_000.0)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.Headphones, null) },
+        title = { Text(when { running -> "Making the audiobook"; done -> "Audiobook ready"; else -> "Make audiobook" }) },
+        text = {
+            Column {
+                when {
+                    running -> {
+                        val p = Audiobooks.progress[path] ?: 0f
+                        Text("${(p * 100).toInt()}% · ${Audiobooks.status[path].orEmpty()}")
+                        LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+                        Text("Long books take a while. It keeps going in the background (see the notification) and continues where it stopped.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    done -> {
+                        Text("${chapters.size} chapters · ${mb(chapters.sumOf { it.length() })} · one MP3 per chapter", fontWeight = FontWeight.Bold)
+                        LazyColumn(Modifier.heightIn(max = 220.dp).padding(vertical = 8.dp)) {
+                            items(chapters.size) { i -> Text(chapters[i].nameWithoutExtension, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp)) }
+                        }
+                        Text("Download saves a zip with a folder of the MP3s in your phone's Downloads.", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    else -> {
+                        Text("Reads the whole PDF with a free natural voice and makes one MP3 per chapter, so you can listen anywhere, also in other apps or the car.",
+                            style = MaterialTheme.typography.bodySmall)
+                        if (chapters.isNotEmpty()) Text("${chapters.size} chapters were already made; it continues from there.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+                if (saving) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                saved?.let { Text("Saved to $it", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+                (failed ?: Audiobooks.errors[path])?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+            }
+        },
+        confirmButton = {
+            when {
+                running -> TextButton(onClick = onDismiss) { Text("OK") }
+                done -> TextButton(enabled = !saving, onClick = {
+                    saving = true; failed = null
+                    scope.launch {
+                        val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Audiobooks.download(ctx, file) } }
+                        saving = false; r.onSuccess { saved = it }.onFailure { failed = it.message }
+                    }
+                }) { Icon(Icons.Default.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Download") }
+                else -> TextButton(onClick = {
+                    if (android.os.Build.VERSION.SDK_INT >= 33) notify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    Audiobooks.start(ctx, prefs, file)
+                }) { Text(if (chapters.isEmpty()) "Make audiobook" else "Continue") }
+            }
+        },
+        dismissButton = {
+            when {
+                running -> TextButton(onClick = { Audiobooks.cancel(ctx, file) }) { Text("Stop") }
+                done -> Row {
+                    TextButton(enabled = !saving, onClick = {
+                        saving = true
+                        scope.launch {
+                            val z = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Audiobooks.zip(ctx, file) } }
+                            saving = false
+                            z.onSuccess { f -> runCatching {
+                                val uri = FileProvider.getUriForFile(ctx, "app.pdffolio.files", f)
+                                ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "application/zip"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }, "Share audiobook"))
+                            } }.onFailure { failed = it.message }
+                        }
+                    }) { Text("Share") }
+                    TextButton(onClick = { Audiobooks.delete(ctx, file); refresh++ }) { Text("Delete") }
+                }
+                else -> TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
 }

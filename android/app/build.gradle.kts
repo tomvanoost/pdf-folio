@@ -32,8 +32,8 @@ android {
         minSdk = 26
         // free neural voices (Piper via sherpa-onnx) ship native code: phones are ARM
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.11"
+        versionCode = 18
+        versionName = "1.12"
         buildConfigField("int[]", "AI_KEY", "{${geminiKeyScrambled}}")
         buildConfigField("int[]", "NUTRIENT_KEY", "{${scramble(nutrientKey)}}")
     }
@@ -94,6 +94,8 @@ dependencies {
     // free neural voices (Piper via sherpa-onnx): the Kotlin bridge is in the source,
     // the native engine is downloaded by the app on first use (see VoiceEngine)
     implementation("org.apache.commons:commons-compress:1.27.1")
+    // MP3 encoding in pure Java (a port of LAME) for audiobooks
+    implementation("de.sciss:jump3r:1.0.5")
 }
 
 android.testOptions.unitTests.isIncludeAndroidResources = true

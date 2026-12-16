@@ -128,8 +128,8 @@ fun ViewerScreen(file: File, prefs: Prefs, onBack: () -> Unit, onEdit: () -> Uni
     var voiceDl by remember { mutableStateOf(false) }
     if (voiceDl) VoiceDownloadDialog(file, prefs, onDismiss = { voiceDl = false })
     var talking by remember { mutableStateOf(false) }
-    var podcast by remember { mutableStateOf(false) }
-    if (podcast) PodcastDialog(file, prefs, onDismiss = { podcast = false })
+    var audiobook by remember { mutableStateOf(false) }
+    if (audiobook) AudiobookDialog(file, prefs, onDismiss = { audiobook = false })
     val scope = rememberCoroutineScope()
     fun toast(m: String) = android.widget.Toast.makeText(ctx, m, android.widget.Toast.LENGTH_LONG).show()
 
@@ -272,8 +272,8 @@ fun ViewerScreen(file: File, prefs: Prefs, onBack: () -> Unit, onEdit: () -> Uni
                                 leadingIcon = { Icon(Icons.Default.Pin, null) })
                             DropdownMenuItem({ Text("Talk to this PDF") }, { more = false; wantText = true; reader?.let { if (it.active) it.pause() }; talking = true },
                                 leadingIcon = { Icon(Icons.Default.Mic, null) })
-                            DropdownMenuItem({ Text(if (Podcasts.running(file)) "Podcast (${((Podcasts.progress[file.absolutePath] ?: 0f) * 100).toInt()}%)" else "Make a podcast") },
-                                { more = false; podcast = true }, leadingIcon = { Icon(Icons.Default.Podcasts, null) })
+                            DropdownMenuItem({ Text(if (Audiobooks.running(file)) "Audiobook (${((Audiobooks.progress[file.absolutePath] ?: 0f) * 100).toInt()}%)" else "Make audiobook (MP3)") },
+                                { more = false; audiobook = true }, leadingIcon = { Icon(Icons.Default.LibraryMusic, null) })
                             DropdownMenuItem({ Text("Voice & speed") }, { more = false; wantText = true; sheet = ViewerSheet.VOICE },
                                 leadingIcon = { Icon(Icons.Default.GraphicEq, null) })
                             DropdownMenuItem({ Text(if (VoiceDownloads.running(file)) "Voice download (${((VoiceDownloads.progress[file.absolutePath] ?: 0f) * 100).toInt()}%)" else "Download voice for this PDF") },
