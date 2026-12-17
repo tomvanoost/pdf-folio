@@ -356,7 +356,8 @@ private fun rememberAudiobookController(): MediaController? {
 
 /** Black player screen: cover, play/pause, a bar for the whole book, and previous/next chapter. */
 @Composable
-fun AudiobookPlayerScreen(folder: File, prefs: Prefs, onBack: () -> Unit, controllerOverride: MediaController? = null, preview: Boolean = false) {
+fun AudiobookPlayerScreen(folder: File, prefs: Prefs, onBack: () -> Unit, controllerOverride: MediaController? = null, preview: Boolean = false,
+                          onOpenPage: ((File, Int) -> Unit)? = null) {
     val ctx = LocalContext.current
     val controller = if (preview) controllerOverride else rememberAudiobookController()
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -419,6 +420,32 @@ fun AudiobookPlayerScreen(folder: File, prefs: Prefs, onBack: () -> Unit, contro
     val shownChapter = dragging?.let { locate((it * total).toLong()).first } ?: shownIndex
     val accent = Color(0xFFFFB74D)
 
+    // Read along: the PDF page being read, with the sentence you hear marked
+    val abPrefs = remember { ctx.getSharedPreferences("audiobooks", Context.MODE_PRIVATE) }
+    var readAlong by remember { mutableStateOf(abPrefs.getBoolean("readAlong", false)) }
+    val source = book?.source
+    val pdfLines by produceState<Map<Int, List<TextLine>>?>(null, source, readAlong) {
+        if (readAlong && source != null && value == null) value = withContext(Dispatchers.IO) { PdfText.extract(source) }
+    }
+    val chapterFile = chapters[shownIndex]
+    val cues by produceState<List<ReadAlong.Cue>?>(null, chapterFile, pdfLines, durations) {
+        value = null
+        value = withContext(Dispatchers.IO) {
+            ReadAlong.load(chapterFile) ?: run {
+                val lines = pdfLines
+                if (lines != null && source != null && durations.size == chapters.size && File(folder, ".done").exists()) {
+                    runCatching { ReadAlong.estimateBook(folder, chapters, durations, source, lines) }
+                    ReadAlong.load(chapterFile)
+                } else null
+            }
+        }
+    }
+    val cue = if (ended) null else cues?.let { ReadAlong.at(it, position) }
+    var bookmarkDialog by remember { mutableStateOf(false) }
+    var bookmarkList by remember { mutableStateOf(false) }
+    var marksVersion by remember { mutableIntStateOf(0) }
+    val marks = remember(folder, marksVersion) { AudiobookBookmarks.list(folder) }
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 28.dp),
@@ -433,7 +460,8 @@ fun AudiobookPlayerScreen(folder: File, prefs: Prefs, onBack: () -> Unit, contro
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                 val h = minOf(maxHeight, 420.dp); val w = minOf(maxWidth, h * 0.78f)
                 val b = book
-                if (b != null) BookCover(b, Modifier.size(w, w / 0.78f).clip(RoundedCornerShape(18.dp)), widthPx = 720, iconSize = 96)
+                if (readAlong && source != null) ReadAlongPage(source, pdfLines, cue, onOpen = onOpenPage?.let { open -> { p: Int -> open(source, p) } })
+                else if (b != null) BookCover(b, Modifier.size(w, w / 0.78f).clip(RoundedCornerShape(18.dp)), widthPx = 720, iconSize = 96)
             }
             Spacer(Modifier.height(8.dp))
             Text(folder.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
@@ -498,8 +526,117 @@ fun AudiobookPlayerScreen(folder: File, prefs: Prefs, onBack: () -> Unit, contro
             }
             Spacer(Modifier.height(12.dp))
             SpeedAndSleep(controller)
+            Spacer(Modifier.height(8.dp))
+            val chip = Color.White.copy(alpha = 0.12f)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                TextButton(onClick = { bookmarkDialog = true }, enabled = total > 0,
+                    colors = ButtonDefaults.textButtonColors(containerColor = chip, contentColor = Color.White)) {
+                    Icon(Icons.Default.BookmarkAdd, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Bookmark")
+                }
+                TextButton(onClick = { bookmarkList = true },
+                    colors = ButtonDefaults.textButtonColors(containerColor = chip, contentColor = Color.White)) {
+                    Icon(Icons.Default.Bookmarks, "Bookmarks", Modifier.size(18.dp))
+                    if (marks.isNotEmpty()) { Spacer(Modifier.width(6.dp)); Text("${marks.size}") }
+                }
+                TextButton(
+                    onClick = {
+                        if (source == null) android.widget.Toast.makeText(ctx, "The PDF of this audiobook isn't on this phone", android.widget.Toast.LENGTH_SHORT).show()
+                        else { readAlong = !readAlong; abPrefs.edit().putBoolean("readAlong", readAlong).apply() }
+                    },
+                    colors = ButtonDefaults.textButtonColors(containerColor = if (readAlong) accent else chip,
+                        contentColor = if (readAlong) Color(0xFF2A1800) else Color.White),
+                ) { Icon(Icons.Default.MenuBook, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Read along", maxLines = 1, softWrap = false) }
+            }
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    if (bookmarkDialog) {
+        val at = shownIndex to position
+        var note by remember { mutableStateOf(cue?.text?.take(120) ?: "") }
+        AlertDialog(
+            onDismissRequest = { bookmarkDialog = false },
+            title = { Text("Bookmark") },
+            text = {
+                Column {
+                    Text("Chapter ${at.first + 1} · ${formatTime(at.second)}", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(note, { note = it }, label = { Text("Note (optional)") }, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    AudiobookBookmarks.add(folder, AudiobookBookmarks.Mark(at.first, at.second, note.trim(), System.currentTimeMillis()))
+                    marksVersion++; bookmarkDialog = false
+                    android.widget.Toast.makeText(ctx, "Bookmark saved", android.widget.Toast.LENGTH_SHORT).show()
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { bookmarkDialog = false }) { Text("Cancel") } },
+        )
+    }
+    if (bookmarkList) {
+        AlertDialog(
+            onDismissRequest = { bookmarkList = false },
+            title = { Text("Bookmarks") },
+            text = {
+                if (marks.isEmpty()) Text("No bookmarks yet. Tap Bookmark while listening to save the spot.")
+                else androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                    items(marks.size) { i ->
+                        val m = marks[i]
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
+                                val c = controller
+                                if (c != null) { ensureLoaded(c); c.seekTo(m.chapter.coerceIn(0, chapters.lastIndex), m.positionMs); index = m.chapter; position = m.positionMs; ended = false }
+                                else AudiobookProgress.save(folder, m.chapter, m.positionMs, false)
+                                bookmarkList = false
+                            }.padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Default.Bookmark, null, tint = accent, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(m.note.ifBlank { chapters.getOrNull(m.chapter)?.let { AudiobookProgress.chapterTitle(it) } ?: "Bookmark" },
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                                Text("Chapter ${m.chapter + 1} · ${formatTime(m.positionMs)}", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(onClick = { AudiobookBookmarks.remove(folder, m); marksVersion++ }) {
+                                Icon(Icons.Default.Delete, "Delete bookmark")
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { bookmarkList = false }) { Text("Close") } },
+        )
+    }
+}
+
+/** The PDF page being read, fitted in the space of the cover, with the sentence you hear marked. Tap to open the PDF there. */
+@Composable
+private fun ReadAlongPage(pdf: File, lines: Map<Int, List<TextLine>>?, cue: ReadAlong.Cue?, onOpen: ((Int) -> Unit)?) {
+    val doc by produceState<PdfDoc?>(null, pdf) { value = withContext(Dispatchers.IO) { runCatching { PdfDoc.open(pdf) }.getOrNull() } }
+    DisposableEffect(doc) { val d = doc; onDispose { runCatching { d?.close() } } }
+    var lastPage by remember(pdf) { mutableIntStateOf(0) }
+    if (cue != null) lastPage = cue.page
+    val page = lastPage
+    val rects = remember(cue, lines) {
+        if (cue == null || lines == null) emptyList() else ReadAlong.linesFor(lines[cue.page].orEmpty(), cue.text).map { it.rect }
+    }
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        val d = doc
+        Box(Modifier.weight(1f).fillMaxWidth().then(if (onOpen != null) Modifier.clickable { onOpen(page) } else Modifier), contentAlignment = Alignment.Center) {
+            when {
+                d == null || lines == null -> CircularProgressIndicator(color = Color.White)
+                page < d.pageCount -> PageImage(d, page, Modifier.fillMaxSize(), marks = rects, quality = 2f)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            when { cue != null -> cue.text; lines == null -> "Opening the PDF…"; else -> "Press play to read along" },
+            color = Color.White.copy(alpha = 0.9f), fontSize = 15.sp, textAlign = TextAlign.Center,
+            maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+        )
     }
 }
 

@@ -215,7 +215,7 @@ fun App(prefs: Prefs, granted: Boolean, recheck: () -> Unit, externalFile: Mutab
                 onSearch = { push(Screen.Search) },
             )
             Screen.Search -> SearchScreen(prefs, onBack = ::pop, onOpen = { f, page -> push(Screen.Viewer(f, page = page)) })
-            is Screen.Audiobook -> AudiobookPlayerScreen(top.folder, prefs, onBack = ::pop)
+            is Screen.Audiobook -> AudiobookPlayerScreen(top.folder, prefs, onBack = ::pop, onOpenPage = { f, page -> push(Screen.Viewer(f, page = page)) })
             Screen.Settings -> SettingsScreen(prefs, onBack = ::pop)
             is Screen.Viewer -> ViewerScreen(
                 file = top.file, prefs = prefs, onBack = ::pop,

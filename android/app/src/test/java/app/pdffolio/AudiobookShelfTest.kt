@@ -84,5 +84,9 @@ class AudiobookShelfTest {
             val b = compose.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot
             assertTrue("$it is cut off", b.bottom <= screen.bottom)
         }
+        listOf("Read along", "Bookmark").forEach {
+            val b = compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot
+            assertTrue("$it is cut off", b.bottom <= screen.bottom)
+        }
     }
 }

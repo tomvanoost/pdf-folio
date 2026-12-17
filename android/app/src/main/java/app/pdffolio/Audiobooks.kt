@@ -115,27 +115,30 @@ object Audiobooks {
                 File(folder, ".source").writeText(pdf.absolutePath)
                 File(folder, ".done").delete()
                 // speech for every chapter, to know the total work
-                val work = secs.map { s -> (s.from until s.to).flatMap { buildSpeechParts(analysis.pages[it].orEmpty(), true) } }
-                val totalChars = work.sumOf { parts -> parts.sumOf { (it as? Say)?.text?.length ?: 0 } }.coerceAtLeast(1)
+                val work = secs.map { s -> (s.from until s.to).flatMap { p -> buildSpeechParts(analysis.pages[p].orEmpty(), true).map { p to it } } }
+                val totalChars = work.sumOf { parts -> parts.sumOf { (it.second as? Say)?.text?.length ?: 0 } }.coerceAtLeast(1)
                 var doneChars = 0
                 val width = secs.size.toString().length.coerceAtLeast(2)
                 secs.forEachIndexed { i, sec ->
                     val parts = work[i]
-                    val chars = parts.sumOf { (it as? Say)?.text?.length ?: 0 }
+                    val chars = parts.sumOf { (it.second as? Say)?.text?.length ?: 0 }
                     val name = "${(i + 1).toString().padStart(width, '0')} - ${safe(sec.title)}.mp3"
                     val out = File(folder, name)
                     if (chars == 0 || out.exists()) { doneChars += chars; return@forEachIndexed } // empty, or made before
                     status[path] = "Chapter ${i + 1} of ${secs.size}: ${sec.title.take(40)}"
                     val tmp = File(folder, "$name.part")
+                    val cues = mutableListOf<ReadAlong.Cue>() // when each sentence is said, for read along
                     Mp3Writer(tmp, RATE).use { mp3 ->
                         mp3.silence(400)
-                        for (part in parts) {
+                        for ((page, part) in parts) {
                             kotlinx.coroutines.yield()
                             when (part) {
                                 is Silence -> mp3.silence(part.ms.toInt())
                                 is Say -> {
                                     val wav = NeuralTts.speak(app, part.text, voice, part.heading, wavOnly = true)
+                                    val from = mp3.ms
                                     mp3.write(pcm(wav))
+                                    cues += ReadAlong.split(page, part.text, from, mp3.ms)
                                     doneChars += part.text.length
                                     progress[path] = 0.1f + 0.9f * doneChars / totalChars
                                     VoiceDownloadService.update(app)
@@ -144,6 +147,7 @@ object Audiobooks {
                         }
                         mp3.silence(800)
                     }
+                    ReadAlong.save(out, cues)
                     if (!tmp.renameTo(out)) throw IOException("Couldn't save $name")
                 }
                 File(folder, ".done").writeText(voice)
@@ -219,7 +223,13 @@ class Mp3Writer(file: File, private val rate: Int) : AutoCloseable {
     private val buf = ByteArray(enc.mp3BufferSize())
     private val chunk = enc.pcmBufferSize()
 
+    /** Length written so far. */
+    var samples = 0L
+        private set
+    val ms get() = samples * 1000 / rate
+
     fun write(pcm: ByteArray) {
+        samples += pcm.size / 2
         var off = 0
         while (off < pcm.size) {
             val len = minOf(chunk, pcm.size - off) and 1.inv()
