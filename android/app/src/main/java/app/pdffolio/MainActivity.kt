@@ -38,7 +38,8 @@ import java.io.File
 sealed interface Screen {
     data object Home : Screen
     data object Settings : Screen
-    data class Viewer(val file: File, val saveTarget: File? = null) : Screen
+    data class Viewer(val file: File, val saveTarget: File? = null, val page: Int? = null) : Screen
+    data object Search : Screen
     data class Editor(val file: File, val target: File, val ai: Boolean = false) : Screen
     data class Audiobook(val folder: File) : Screen
 }
@@ -46,6 +47,7 @@ sealed interface Screen {
 class MainActivity : ComponentActivity() {
     private val externalFile = mutableStateOf<File?>(null)
     private val storageGranted = mutableStateOf(false)
+    private val externalAudiobook = mutableStateOf<File?>(null)
     private var prefs: Prefs? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,7 +61,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             AppTheme {
-                App(prefs, storageGranted.value, { storageGranted.value = StorageAccess.has(this) }, externalFile)
+                App(prefs, storageGranted.value, { storageGranted.value = StorageAccess.has(this) }, externalFile, externalAudiobook)
             }
         }
     }
@@ -78,6 +80,8 @@ class MainActivity : ComponentActivity() {
 
     /** A PDF opened from another app (e.g. a file manager or e-mail). */
     private fun handleIntent(intent: Intent?) {
+        // from the widget: open an audiobook's player
+        intent?.getStringExtra(Widgets.EXTRA_AUDIOBOOK)?.let { externalAudiobook.value = File(it); return }
         val uri = intent?.data ?: return
         if (intent.action != Intent.ACTION_VIEW) return
         lifecycleScope.launch {
@@ -173,7 +177,8 @@ fun AppTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun App(prefs: Prefs, granted: Boolean, recheck: () -> Unit, externalFile: MutableState<File?>) {
+fun App(prefs: Prefs, granted: Boolean, recheck: () -> Unit, externalFile: MutableState<File?>,
+        externalAudiobook: MutableState<File?> = mutableStateOf(null)) {
     val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
     fun push(s: Screen) { stack.add(s) }
     fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
@@ -183,6 +188,12 @@ fun App(prefs: Prefs, granted: Boolean, recheck: () -> Unit, externalFile: Mutab
         externalFile.value = null
         val inLibrary = f.absolutePath.startsWith(prefs.rootFolder.absolutePath)
         push(Screen.Viewer(f, saveTarget = if (inLibrary) f else File(prefs.rootFolder, f.name)))
+    }
+
+    LaunchedEffect(externalAudiobook.value) {
+        val f = externalAudiobook.value ?: return@LaunchedEffect
+        externalAudiobook.value = null
+        if ((stack.last() as? Screen.Audiobook)?.folder != f) push(Screen.Audiobook(f))
     }
 
     BackHandler(enabled = stack.size > 1) { pop() }
@@ -201,14 +212,16 @@ fun App(prefs: Prefs, granted: Boolean, recheck: () -> Unit, externalFile: Mutab
                 onSettings = { push(Screen.Settings) },
                 onCreateAi = { push(Screen.Editor(it, it, ai = true)) },
                 onPlayAudiobook = { push(Screen.Audiobook(it)) },
+                onSearch = { push(Screen.Search) },
             )
+            Screen.Search -> SearchScreen(prefs, onBack = ::pop, onOpen = { f, page -> push(Screen.Viewer(f, page = page)) })
             is Screen.Audiobook -> AudiobookPlayerScreen(top.folder, prefs, onBack = ::pop)
             Screen.Settings -> SettingsScreen(prefs, onBack = ::pop)
             is Screen.Viewer -> ViewerScreen(
                 file = top.file, prefs = prefs, onBack = ::pop,
                 onEdit = { push(Screen.Editor(top.file, top.saveTarget ?: top.file)) },
                 onOpenOther = { f -> stack[stack.lastIndex] = Screen.Viewer(f) },
-                ocrFolder = top.saveTarget?.parentFile,
+                ocrFolder = top.saveTarget?.parentFile, startPage = top.page,
             )
             is Screen.Editor -> EditorScreen(
                 source = top.file, initialTarget = top.target, onClose = ::pop, prefs = prefs, startAi = top.ai,

@@ -123,10 +123,14 @@ class AudiobookService : MediaSessionService() {
     private var session: MediaSession? = null
     private lateinit var player: ExoPlayer
     private val handler = Handler(Looper.getMainLooper())
+    private var ticks = 0
     private val saver = object : Runnable {
         override fun run() {
-            if (player.isPlaying) save()
-            handler.postDelayed(this, 5_000)
+            if (player.isPlaying && ticks++ % 5 == 0) save()
+            // sleep timer
+            val until = sleepUntil
+            if (until != null && System.currentTimeMillis() >= until) { sleepUntil = null; player.pause() }
+            handler.postDelayed(this, 1_000)
         }
     }
 
@@ -137,9 +141,20 @@ class AudiobookService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        player.setPlaybackSpeed(speed(this))
+        instance = this
         player.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) = save()
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = save()
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                save(); Widgets.refresh(this@AudiobookService)
+                if (!isPlaying && player.playbackState == Player.STATE_ENDED) { sleepUntil = null; sleepEndOfChapter = false }
+            }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // sleep timer "end of chapter": stop at the start of the next one
+                if (sleepEndOfChapter && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    sleepEndOfChapter = false; player.pause(); player.seekTo(player.currentMediaItemIndex, 0)
+                }
+                save(); Widgets.refresh(this@AudiobookService)
+            }
             override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) save() }
         })
         val open = PendingIntent.getActivity(
@@ -176,6 +191,7 @@ class AudiobookService : MediaSessionService() {
     private fun save() {
         val (folder, index) = parse(player.currentMediaItem) ?: return
         AudiobookProgress.save(folder, index, player.currentPosition, player.playbackState == Player.STATE_ENDED)
+        Widgets.refresh(this)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
@@ -185,6 +201,7 @@ class AudiobookService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        instance = null; sleepUntil = null; sleepEndOfChapter = false
         handler.removeCallbacksAndMessages(null)
         save()
         session?.release(); player.release(); session = null
@@ -192,6 +209,19 @@ class AudiobookService : MediaSessionService() {
     }
 
     companion object {
+        /** The running player, if any (same process as the screens). */
+        internal var instance: AudiobookService? = null
+            private set
+        val isPlaying get() = instance?.player?.isPlaying == true
+        val playingFolder get() = instance?.player?.currentMediaItem?.let { parse(it)?.first }
+
+        /** Sleep timer: pause at this time (ms), or at the end of the current chapter. */
+        var sleepUntil by mutableStateOf<Long?>(null)
+        var sleepEndOfChapter by mutableStateOf(false)
+
+        fun speed(ctx: Context) = ctx.getSharedPreferences("audiobooks", Context.MODE_PRIVATE).getFloat("speed", 1f)
+        fun saveSpeed(ctx: Context, v: Float) = ctx.getSharedPreferences("audiobooks", Context.MODE_PRIVATE).edit().putFloat("speed", v).apply()
+
         fun mediaId(folder: File, index: Int) = "${folder.absolutePath}|$index"
         fun parse(item: MediaItem?): Pair<File, Int>? {
             val id = item?.mediaId ?: return null
@@ -369,6 +399,7 @@ fun AudiobookPlayerScreen(folder: File, prefs: Prefs, onBack: () -> Unit, contro
         val p = AudiobookProgress.place(folder)
         val items = chapters.indices.map { MediaItem.Builder().setMediaId(AudiobookService.mediaId(folder, it)).build() }
         if (p.finished || p.chapter >= items.size) c.setMediaItems(items, 0, 0) else c.setMediaItems(items, p.chapter, p.positionMs)
+        c.setPlaybackSpeed(AudiobookService.speed(ctx))
         c.prepare()
         loaded = true
     }
@@ -465,7 +496,64 @@ fun AudiobookPlayerScreen(folder: File, prefs: Prefs, onBack: () -> Unit, contro
                     Icon(Icons.Default.SkipNext, "Next chapter", tint = Color.White, modifier = Modifier.size(44.dp))
                 }
             }
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(12.dp))
+            SpeedAndSleep(controller)
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+private fun speedLabel(v: Float) = (if (v % 1f == 0f) v.toInt().toString() else v.toString()) + "×"
+
+/** Playback speed and sleep timer, under the play button. */
+@Composable
+private fun SpeedAndSleep(controller: MediaController?) {
+    val ctx = LocalContext.current
+    var speed by remember { mutableFloatStateOf(AudiobookService.speed(ctx)) }
+    var speedMenu by remember { mutableStateOf(false) }
+    var sleepMenu by remember { mutableStateOf(false) }
+    // tick once a second so the sleep countdown moves
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    val until = AudiobookService.sleepUntil
+    val sleepLabel = when {
+        AudiobookService.sleepEndOfChapter -> "End of chapter"
+        until != null && until > now -> formatTime(until - now)
+        else -> "Sleep timer"
+    }
+    val chip = Color.White.copy(alpha = 0.12f)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        Box {
+            TextButton(onClick = { speedMenu = true }, colors = ButtonDefaults.textButtonColors(containerColor = chip, contentColor = Color.White)) {
+                Icon(Icons.Default.Speed, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                Text(speedLabel(speed))
+            }
+            DropdownMenu(speedMenu, { speedMenu = false }) {
+                SPEEDS.forEach { v ->
+                    DropdownMenuItem({ Text(speedLabel(v)) }, {
+                        speed = v; speedMenu = false
+                        AudiobookService.saveSpeed(ctx, v); controller?.setPlaybackSpeed(v)
+                    }, leadingIcon = { RadioButton(v == speed, null) })
+                }
+            }
+        }
+        Box {
+            val on = AudiobookService.sleepEndOfChapter || (until != null && until > now)
+            TextButton(onClick = { sleepMenu = true }, colors = ButtonDefaults.textButtonColors(
+                containerColor = if (on) Color(0xFFFFB74D) else chip, contentColor = if (on) Color(0xFF2A1800) else Color.White)) {
+                Icon(Icons.Default.Bedtime, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(sleepLabel)
+            }
+            DropdownMenu(sleepMenu, { sleepMenu = false }) {
+                listOf(15, 30, 45, 60).forEach { m ->
+                    DropdownMenuItem({ Text("$m minutes") }, {
+                        sleepMenu = false; AudiobookService.sleepEndOfChapter = false
+                        AudiobookService.sleepUntil = System.currentTimeMillis() + m * 60_000L
+                    })
+                }
+                DropdownMenuItem({ Text("End of chapter") }, { sleepMenu = false; AudiobookService.sleepUntil = null; AudiobookService.sleepEndOfChapter = true })
+                if (on) DropdownMenuItem({ Text("Turn off") }, { sleepMenu = false; AudiobookService.sleepUntil = null; AudiobookService.sleepEndOfChapter = false })
+            }
         }
     }
 }

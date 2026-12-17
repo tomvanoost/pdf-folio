@@ -91,6 +91,7 @@ fun HomeScreen(
     onSettings: () -> Unit,
     onCreateAi: (File) -> Unit = onEdit,
     onPlayAudiobook: (File) -> Unit = {},
+    onSearch: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -217,6 +218,7 @@ fun HomeScreen(
                                 }
                             }
                         }
+                        IconButton(onClick = onSearch) { Icon(Icons.Default.Search, "Find in all PDFs") }
                         GoogleAccountButton(prefs)
                         IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
                     },

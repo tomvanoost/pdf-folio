@@ -96,7 +96,7 @@ fun searchLines(lines: Map<Int, List<TextLine>>, query: String): List<SearchHit>
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ViewerScreen(file: File, prefs: Prefs, onBack: () -> Unit, onEdit: () -> Unit, onOpenOther: (File) -> Unit = {}, ocrFolder: File? = null) {
+fun ViewerScreen(file: File, prefs: Prefs, onBack: () -> Unit, onEdit: () -> Unit, onOpenOther: (File) -> Unit = {}, ocrFolder: File? = null, startPage: Int? = null) {
     val docState by produceState<Result<PdfDoc>?>(null, file.absolutePath, file.lastModified()) {
         value = withContext(Dispatchers.IO) { runCatching { PdfDoc.open(file) } }
     }
@@ -109,7 +109,7 @@ fun ViewerScreen(file: File, prefs: Prefs, onBack: () -> Unit, onEdit: () -> Uni
 
     var showBars by remember { mutableStateOf(true) }
     // Reopen at the page you were last reading
-    var currentPage by rememberSaveable(file.absolutePath) { mutableIntStateOf(prefs.progress(file)?.first ?: 0) }
+    var currentPage by rememberSaveable(file.absolutePath) { mutableIntStateOf(startPage ?: prefs.progress(file)?.first ?: 0) }
     LaunchedEffect(doc, currentPage) {
         val d = doc ?: return@LaunchedEffect
         if (currentPage >= d.pageCount) currentPage = d.pageCount - 1

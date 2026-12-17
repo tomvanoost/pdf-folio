@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/widget_bg" android:padding="10dp">
+
+    <!-- Continue Reading -->
+    <LinearLayout android:id="@+id/read_row"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:orientation="horizontal" android:gravity="center_vertical"
+        android:background="@drawable/widget_row_bg" android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="4dp" android:paddingBottom="4dp">
+        <ImageView android:id="@+id/read_cover"
+            android:layout_width="40dp" android:layout_height="54dp"
+            android:background="@drawable/widget_cover_bg" android:scaleType="fitCenter" android:padding="4dp"
+            android:src="@drawable/ic_widget_book" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:orientation="vertical" android:layout_marginStart="10dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="Continue Reading" android:textColor="#FFFFB74D" android:textSize="11sp" android:textStyle="bold" />
+            <TextView android:id="@+id/read_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end"
+                android:text="Nothing yet" />
+            <ProgressBar android:id="@+id/read_progress" style="@android:style/Widget.ProgressBar.Horizontal"
+                android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="3dp" android:layout_marginBottom="1dp"
+                android:max="100" android:progressTint="#FFFFB74D" android:progressBackgroundTint="#44FFFFFF" />
+            <TextView android:id="@+id/read_info" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="#B3FFFFFF" android:textSize="12sp" android:maxLines="1" android:ellipsize="end"
+                android:text="Open a PDF to start" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <View android:layout_width="match_parent" android:layout_height="8dp" />
+
+    <!-- Continue Listening -->
+    <LinearLayout android:id="@+id/listen_row"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:orientation="horizontal" android:gravity="center_vertical"
+        android:background="@drawable/widget_row_bg" android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="4dp" android:paddingBottom="4dp">
+        <ImageView android:id="@+id/listen_cover"
+            android:layout_width="40dp" android:layout_height="54dp"
+            android:background="@drawable/widget_cover_bg" android:scaleType="fitCenter" android:padding="4dp"
+            android:src="@drawable/ic_widget_headphones" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:orientation="vertical" android:layout_marginStart="10dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="Continue Listening" android:textColor="#FFFFB74D" android:textSize="11sp" android:textStyle="bold" />
+            <TextView android:id="@+id/listen_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end"
+                android:text="No audiobook yet" />
+            <ProgressBar android:id="@+id/listen_progress" style="@android:style/Widget.ProgressBar.Horizontal"
+                android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="3dp" android:layout_marginBottom="1dp"
+                android:max="100" android:progressTint="#FFFFB74D" android:progressBackgroundTint="#44FFFFFF" />
+            <TextView android:id="@+id/listen_info" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="#B3FFFFFF" android:textSize="12sp" android:maxLines="1" android:ellipsize="end"
+                android:text="Make one from a PDF" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/listen_button"
+            android:layout_width="wrap_content" android:layout_height="40dp" android:layout_marginStart="8dp"
+            android:orientation="horizontal" android:gravity="center_vertical"
+            android:background="@drawable/widget_button_bg" android:paddingStart="12dp" android:paddingEnd="14dp">
+            <ImageView android:id="@+id/listen_button_icon" android:layout_width="20dp" android:layout_height="20dp"
+                android:src="@drawable/ic_widget_play" />
+            <TextView android:id="@+id/listen_button_text" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginStart="4dp" android:text="Play" android:textColor="#FF2A1800" android:textSize="14sp" android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

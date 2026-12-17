@@ -24,6 +24,7 @@ enum class ReadingTheme(val label: String) { NORMAL("Normal"), SEPIA("Sepia"), N
 /** App settings, backed by SharedPreferences and observable from Compose. */
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("pdffolio", Context.MODE_PRIVATE)
+    private val appContext: Context = context.applicationContext
     init { BookParts.init(context) }
 
     private var _root by mutableStateOf(File(sp.getString("root", null) ?: defaultRoot().absolutePath))
@@ -134,13 +135,14 @@ class Prefs(context: Context) {
     fun recent(limit: Int = 10): List<File> = recentSp.all.entries
         .mapNotNull { (k, v) -> (v as? Long)?.let { File(k) to it } }
         .filter { it.first.isFile }.sortedByDescending { it.second }.take(limit).map { it.first }
-    fun markOpened(file: File) { recentSp.edit().putLong(file.absolutePath, System.currentTimeMillis()).apply(); progressVersion++ }
+    fun markOpened(file: File) { recentSp.edit().putLong(file.absolutePath, System.currentTimeMillis()).apply(); progressVersion++; Widgets.refresh(appContext) }
 
     fun saveProgress(file: File, page: Int, total: Int) {
         if (progress(file) == page to total) return
         progressSp.edit().putString(file.absolutePath, "$page/$total").apply()
         recentSp.edit().putLong(file.absolutePath, System.currentTimeMillis()).apply() // last read = top of Continue reading
         progressVersion++
+        Widgets.refresh(appContext)
     }
 
     /** Keeps progress when a PDF (or a folder of PDFs) is moved or renamed. */
