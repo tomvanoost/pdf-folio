@@ -1,5 +1,6 @@
-## PDF Folio for Windows 1.1.1
+## PDF Folio for Android 1.18
 
-- **Speech bubbles**: read-aloud now reads the text in speech bubbles, the same way as Android 1.12.1.
+- **Bookmarks in audiobooks**: tap *Bookmark* in the player to save the spot you're at, with a note. Tap the bookmarks button to see them, jump back to one, or delete it.
+- **Read along**: tap *Read along* in the player and the PDF page being read takes the place of the cover, with the sentence you hear marked in yellow. Tap the page to open the PDF there. Audiobooks you make from now on have exact timing; older ones use an estimate from the PDF.
 
-Install: download **PDF-Folio-1.1.1-Windows.exe** below and run it. It is portable (no installer) and not code-signed, so Windows SmartScreen may ask you to confirm: click More info, then Run anyway.
+Install: PDF Folio offers this update by itself, or download **PDF-Folio-1.18.apk** below.

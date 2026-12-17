@@ -32,8 +32,8 @@ android {
         minSdk = 26
         // free neural voices (Piper via sherpa-onnx) ship native code: phones are ARM
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.12.1"
+        versionCode = 27
+        versionName = "1.18"
         buildConfigField("int[]", "AI_KEY", "{${geminiKeyScrambled}}")
         buildConfigField("int[]", "NUTRIENT_KEY", "{${scramble(nutrientKey)}}")
     }
@@ -96,6 +96,11 @@ dependencies {
     implementation("org.apache.commons:commons-compress:1.27.1")
     // MP3 encoding in pure Java (a port of LAME) for audiobooks
     implementation("de.sciss:jump3r:1.0.5")
+    // playing audiobooks (also with the screen off, with notification controls)
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-session:1.5.1")
+    // Google sign-in for Google Drive (saving PDFs, collaborating, Shared PDFs)
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
 }
 
 android.testOptions.unitTests.isIncludeAndroidResources = true
