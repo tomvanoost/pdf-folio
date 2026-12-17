@@ -72,6 +72,16 @@ class NewFeaturesTest {
         compose.onNodeWithText("Find in all PDFs").assertExists()
     }
 
+    /** Home screen widgets may only use the views RemoteViews allows; anything else shows "Problem loading widget". */
+    @Test fun widgetLayoutUsesOnlyAllowedViews() {
+        val allowed = setOf("FrameLayout", "LinearLayout", "RelativeLayout", "GridLayout", "TextView", "ImageView", "Button",
+            "ImageButton", "ProgressBar", "Chronometer", "AnalogClock", "TextClock", "ListView", "GridView", "StackView",
+            "AdapterViewFlipper", "ViewFlipper")
+        val layout = File("src/main/res/layout/widget_continue.xml").readText()
+        val tags = Regex("<([A-Za-z.]+)[\\s>]").findAll(layout).map { it.groupValues[1] }.filter { it != "xml" }.toSet()
+        assertTrue("Not allowed in a widget: ${tags - allowed}", (tags - allowed).isEmpty())
+    }
+
     @Test fun widgetShowsReadingAndListening() {
         PDFBoxResourceLoader.init(ctx); Fonts.init(ctx)
         val root = Files.createTempDirectory("lib").toFile()

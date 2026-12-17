@@ -28,7 +28,7 @@
         </LinearLayout>
     </LinearLayout>
 
-    <View android:layout_width="match_parent" android:layout_height="8dp" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="8dp" />
 
     <!-- Continue Listening -->
     <LinearLayout android:id="@+id/listen_row"
