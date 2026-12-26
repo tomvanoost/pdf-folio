@@ -243,7 +243,7 @@ struct TextSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { done(item); dismiss() } }
             }
         }
-        .onAppear { focus = true }
+        .task { try? await Task.sleep(for: .milliseconds(500)); focus = true }
     }
 }
 

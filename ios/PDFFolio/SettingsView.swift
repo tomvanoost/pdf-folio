@@ -113,6 +113,7 @@ struct SearchView: View {
             .navigationTitle("Search").navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, isPresented: $shown, placement: .navigationBarDrawer(displayMode: .always))
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .onChange(of: shown) { _, on in if !on, query.isEmpty { dismiss() } }
             .task(id: query) {
                 hits = []
                 let q = query.trimmingCharacters(in: .whitespaces)
