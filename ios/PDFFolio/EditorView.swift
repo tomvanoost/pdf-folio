@@ -253,19 +253,30 @@ struct TypingField: UIViewRepresentable {
     final class Field: UITextView {
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window != nil { DispatchQueue.main.async { self.becomeFirstResponder() } }
+            if window != nil { focus(tries: 12) }
         }
+        /// While the sheet is still sliding up iOS can refuse the focus or take it back, so keep asking for a moment.
+        private func focus(tries: Int) {
+            guard tries > 0 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                guard let self, self.window != nil, !self.touched else { return }
+                if !self.isFirstResponder { self.becomeFirstResponder() }
+                self.focus(tries: tries - 1)
+            }
+        }
+        /// Set once the user types, so the keyboard doesn't come back after they close it.
+        var touched = false
     }
     final class Coordinator: NSObject, UITextViewDelegate {
         var text: Binding<String>
         init(_ t: Binding<String>) { text = t }
-        func textViewDidChange(_ v: UITextView) { text.wrappedValue = v.text }
+        func textViewDidChange(_ v: UITextView) { (v as? Field)?.touched = true; text.wrappedValue = v.text }
     }
     func makeCoordinator() -> Coordinator { Coordinator($text) }
     func makeUIView(context: Context) -> Field {
         let v = Field()
         v.backgroundColor = .clear; v.textContainerInset = .zero; v.textContainer.lineFragmentPadding = 0
-        v.delegate = context.coordinator; v.accessibilityLabel = "Text"
+        v.delegate = context.coordinator; v.accessibilityLabel = "Text"; v.accessibilityIdentifier = "typing"
         return v
     }
     func updateUIView(_ v: Field, context: Context) {

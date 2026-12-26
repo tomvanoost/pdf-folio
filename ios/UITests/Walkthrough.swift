@@ -46,16 +46,21 @@ final class Walkthrough: XCTestCase {
         app.buttons["Add text"].tap()
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.7)).tap()
         XCTAssertTrue(app.navigationBars["Text"].waitForExistence(timeout: 8))
-        // The simulator can act as if a hardware keyboard is attached, so no keyboard shows on screen.
-        // typeText itself fails unless the box took the focus, and the box has to hold what was typed.
-        sleep(3); app.typeText("My own note")
-        XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value == 'My own note'")).firstMatch.waitForExistence(timeout: 8)); shot("11-text")
+        // The simulator can act as if a hardware keyboard is attached, so look at the focus and not at the on-screen keyboard.
+        let box = app.textViews["typing"]
+        XCTAssertTrue(box.waitForExistence(timeout: 8))
+        let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: box)
+        let opened = XCTWaiter.wait(for: [focused], timeout: 10) == .completed
+        if !opened { box.tap(); sleep(2) }
+        app.typeText("My own note")
+        XCTAssertEqual(box.value as? String, "My own note"); shot("11-text")
         app.buttons["Done"].firstMatch.tap(); sleep(1); shot("12-text-placed")
         app.buttons["Draw"].tap()
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.8)).press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.85)))
         app.buttons["Edit text"].tap(); sleep(1); shot("13-edit-text")
         app.buttons["Save"].tap(); sleep(3); shot("14-saved")
         XCTAssertTrue(app.buttons["Edit"].firstMatch.exists)
+        XCTAssertTrue(opened, "The text box has to take the focus by itself")
     }
 
     func testSheets() {
