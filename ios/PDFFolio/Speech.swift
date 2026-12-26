@@ -154,8 +154,8 @@ struct VoiceSheet: View {
                         Button { store.setVoice(v.identifier, for: lang); apply() } label: {
                             HStack {
                                 VStack(alignment: .leading) {
-                                    Text(v.name).foregroundStyle(.primary)
-                                    Text("\(Locale.current.localizedString(forIdentifier: v.language) ?? v.language) · \(Voices.quality(v))").font(.caption).foregroundStyle(.secondary)
+                                    Text(v.name).foregroundStyle(Color.primary)
+                                    Text("\(Locale.current.localizedString(forIdentifier: v.language) ?? v.language) · \(Voices.quality(v))").font(.caption).foregroundStyle(Color.secondary)
                                 }
                                 Spacer()
                                 if v.identifier == now { Image(systemName: "checkmark").foregroundStyle(.tint) }

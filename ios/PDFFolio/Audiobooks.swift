@@ -342,7 +342,7 @@ struct AudiobookPlayerView: View {
             NavigationStack {
                 List(Array(book.chapters.enumerated()), id: \.offset) { i, u in
                     Button { p.load(i, play: true); chapters = false } label: {
-                        HStack { Text(Audiobook.name(u)).foregroundStyle(.primary); Spacer(); if i == p.chapter { Image(systemName: "speaker.wave.2.fill").foregroundStyle(.tint) } }
+                        HStack { Text(Audiobook.name(u)).foregroundStyle(Color.primary); Spacer(); if i == p.chapter { Image(systemName: "speaker.wave.2.fill").foregroundStyle(.tint) } }
                     }
                 }
                 .navigationTitle("Chapters").navigationBarTitleDisplayMode(.inline)

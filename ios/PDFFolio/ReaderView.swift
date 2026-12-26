@@ -408,7 +408,7 @@ struct ContentsSheet: View {
 
     private func row(_ t: String, _ p: Int) -> some View {
         Button { c.go(p); dismiss() } label: {
-            HStack { Text(t).foregroundStyle(.primary).lineLimit(2); Spacer(); Text("\(p + 1)").foregroundStyle(.secondary) }
+            HStack { Text(t).foregroundStyle(Color.primary).lineLimit(2); Spacer(); Text("\(p + 1)").foregroundStyle(Color.secondary) }
         }
     }
 

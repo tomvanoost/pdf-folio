@@ -94,9 +94,9 @@ struct SearchView: View {
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { open(h.url, h.page) }
                             } label: {
                                 HStack(alignment: .firstTextBaseline) {
-                                    Text(h.snippet).lineLimit(3).foregroundStyle(.primary)
+                                    Text(h.snippet).lineLimit(3).foregroundStyle(Color.primary)
                                     Spacer()
-                                    Text("p. \(h.page + 1)").font(.caption).foregroundStyle(.secondary)
+                                    Text("p. \(h.page + 1)").font(.caption).foregroundStyle(Color.secondary)
                                 }
                             }
                         }
@@ -113,7 +113,7 @@ struct SearchView: View {
             .navigationTitle("Search").navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, isPresented: $shown, placement: .navigationBarDrawer(displayMode: .always))
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .onChange(of: shown) { _, on in if !on, query.isEmpty { dismiss() } }
+            .onChange(of: shown) { _, on in if !on { dismiss() } }
             .task(id: query) {
                 hits = []
                 let q = query.trimmingCharacters(in: .whitespaces)

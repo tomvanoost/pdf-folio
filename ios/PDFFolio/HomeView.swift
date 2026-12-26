@@ -281,10 +281,10 @@ struct HomeView: View {
                             GeometryReader { g in Rectangle().fill(.tint).frame(width: g.size.width * CGFloat(p.page + 1) / CGFloat(p.total)) }.frame(height: 3)
                         }
                     }
-                    .overlay(alignment: .topLeading) {
+                    .overlay(alignment: .bottomTrailing) {
                         if let n = parts[f] {
                             Text("Part \(n)").font(.caption2.bold()).padding(.horizontal, 7).padding(.vertical, 3)
-                                .background(.regularMaterial, in: .capsule).padding(6).foregroundStyle(.black)
+                                .background(Color.accentColor, in: .capsule).padding(8).foregroundStyle(Color(.systemBackground))
                         }
                     }
                     .clipShape(.rect(cornerRadius: 10))
