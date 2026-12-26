@@ -9,6 +9,7 @@ struct PDFFolioApp: App {
         #if DEBUG
         if Demo.on { Demo.fill() }
         #endif
+        UIView.appearance(whenContainedInInstancesOf: [UIAlertController.self]).tintColor = UIColor(Color.brand)
         // The bookish title of the Android app; everything else uses the iOS system font.
         if let f = UIFont(name: "PTSerif-Bold", size: 34) {
             UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: f, maximumPointSize: 44)]
@@ -19,7 +20,7 @@ struct PDFFolioApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(store)
-                .tint(.accentColor)
+                .tint(.brand)
                 #if DEBUG
                 .preferredColorScheme(Demo.dark ? .dark : nil)
                 #endif
@@ -63,6 +64,8 @@ struct RootView: View {
 }
 
 extension Color {
+    /// The Android app's indigo, lighter in dark mode.
+    static let brand = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x9D96FF) : UIColor(rgb: 0x4338CA) })
     /// The warm coral accent of the Android app.
     static let coral = Color(red: 0xE2 / 255, green: 0x55 / 255, blue: 0x3F / 255)
 }

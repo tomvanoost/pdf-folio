@@ -40,7 +40,7 @@ struct EditorView: View {
                             if ai.enabled {
                                 Button { chatting = true } label: {
                                     Group { if ai.busy { ProgressView().tint(.white) } else { Image(systemName: "sparkles") } }
-                                        .font(.title3).foregroundStyle(.white).frame(width: 52, height: 52).background(Color.accentColor, in: .circle)
+                                        .font(.title3).foregroundStyle(.white).frame(width: 52, height: 52).background(Color.brand, in: .circle)
                                 }
                                 .accessibilityLabel("AI Chat").padding(16)
                             }
@@ -188,7 +188,7 @@ struct EditorView: View {
                         VStack(spacing: 4) { Image(systemName: t.icon).font(.system(size: 19)).frame(height: 24); Text(t.rawValue).font(.caption2) }
                             .frame(width: 68, height: 52)
                             .foregroundStyle(m.tool == t ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                            .background(m.tool == t ? Color.accentColor.opacity(0.12) : .clear, in: .rect(cornerRadius: 12))
+                            .background(m.tool == t ? Color.brand.opacity(0.12) : .clear, in: .rect(cornerRadius: 12))
                     }
                     .buttonStyle(.plain)
                 }
@@ -220,13 +220,12 @@ struct TextSheet: View {
     @State var item: EditItem
     let done: (EditItem) -> Void
     @Environment(\.dismiss) private var dismiss
-    @FocusState private var focus: Bool
 
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Type here…", text: $item.text, axis: .vertical).lineLimit(3...10).focused($focus)
-                    .font(Font(item.font.ui(18, bold: item.bold)))
+                TypingField(text: $item.text, font: item.font.ui(18, bold: item.bold)).frame(height: 96)
+                    .overlay(alignment: .topLeading) { if item.text.isEmpty { Text("Type here…").foregroundStyle(.tertiary).allowsHitTesting(false) } }
                 Section {
                     Picker("Font", selection: $item.font) { ForEach(PdfFont.allCases) { Text($0.label).tag($0) } }
                     Toggle("Bold", isOn: $item.bold)
@@ -243,7 +242,36 @@ struct TextSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { done(item); dismiss() } }
             }
         }
-        .task { try? await Task.sleep(for: .milliseconds(500)); focus = true }
+    }
+}
+
+/// A text box that opens the keyboard by itself.
+struct TypingField: UIViewRepresentable {
+    @Binding var text: String
+    let font: UIFont
+
+    final class Field: UITextView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { DispatchQueue.main.async { self.becomeFirstResponder() } }
+        }
+    }
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var text: Binding<String>
+        init(_ t: Binding<String>) { text = t }
+        func textViewDidChange(_ v: UITextView) { text.wrappedValue = v.text }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator($text) }
+    func makeUIView(context: Context) -> Field {
+        let v = Field()
+        v.backgroundColor = .clear; v.textContainerInset = .zero; v.textContainer.lineFragmentPadding = 0
+        v.delegate = context.coordinator; v.accessibilityLabel = "Text"
+        return v
+    }
+    func updateUIView(_ v: Field, context: Context) {
+        context.coordinator.text = $text
+        if v.text != text { v.text = text }
+        v.font = font; v.textColor = .label
     }
 }
 

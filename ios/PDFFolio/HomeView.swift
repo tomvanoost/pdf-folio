@@ -261,7 +261,7 @@ struct HomeView: View {
             }
             .padding(.horizontal, 14).frame(height: 34)
             .foregroundStyle(on || hover ? Color(.systemBackground) : .primary)
-            .background(hover ? Color.coral : on ? .accentColor : Color(.secondarySystemGroupedBackground), in: .capsule)
+            .background(hover ? Color.coral : on ? .brand : Color(.secondarySystemGroupedBackground), in: .capsule)
         }
         .buttonStyle(.plain)
         .dropDestination(for: String.self) { items, _ in
@@ -284,7 +284,7 @@ struct HomeView: View {
                     .overlay(alignment: .bottomTrailing) {
                         if let n = parts[f] {
                             Text("Part \(n)").font(.caption2.bold()).padding(.horizontal, 7).padding(.vertical, 3)
-                                .background(Color.accentColor, in: .capsule).padding(8).foregroundStyle(Color(.systemBackground))
+                                .background(Color.brand, in: .capsule).padding(8).foregroundStyle(Color(.systemBackground))
                         }
                     }
                     .clipShape(.rect(cornerRadius: 10))

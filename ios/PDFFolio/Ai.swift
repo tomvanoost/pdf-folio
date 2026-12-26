@@ -200,7 +200,7 @@ struct ChatSheet: View {
                         ForEach(ai.messages) { m in
                             Text(m.text).padding(.horizontal, 14).padding(.vertical, 9)
                                 .foregroundStyle(m.isError ? .red : m.fromUser ? .white : .primary)
-                                .background(m.fromUser ? Color.accentColor : Color(.secondarySystemFill), in: .rect(cornerRadius: 18))
+                                .background(m.fromUser ? Color.brand : Color(.secondarySystemFill), in: .rect(cornerRadius: 18))
                                 .frame(maxWidth: .infinity, alignment: m.fromUser ? .trailing : .leading).padding(m.fromUser ? .leading : .trailing, 40).id(m.id)
                         }
                         if ai.busy { HStack { ProgressView(); Text("Working on it…").foregroundStyle(.secondary) }.id("busy") }

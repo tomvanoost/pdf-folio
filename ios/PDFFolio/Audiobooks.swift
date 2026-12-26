@@ -287,7 +287,7 @@ struct AudiobookPlayerView: View {
         VStack(spacing: 24) {
             Spacer(minLength: 0)
             Group {
-                if let pdf { Thumb(url: pdf) } else { Color.accentColor.overlay(Image(systemName: "headphones").font(.system(size: 60)).foregroundStyle(.white)) }
+                if let pdf { Thumb(url: pdf) } else { Color.brand.overlay(Image(systemName: "headphones").font(.system(size: 60)).foregroundStyle(.white)) }
             }
             .aspectRatio(0.76, contentMode: .fit).frame(maxHeight: 300).clipShape(.rect(cornerRadius: 12)).shadow(color: .black.opacity(0.12), radius: 12, y: 6)
             VStack(spacing: 4) {

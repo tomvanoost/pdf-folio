@@ -65,9 +65,9 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate {
         let mine = model.items.filter { $0.page == ref.id }
         mine.forEach { $0.drawCover(c) }
         (mine + draft).forEach { $0.draw(c) }
-        let tint = UIColor.tintColor.cgColor
+        let tint = UIColor(Color.brand).resolvedColor(with: traitCollection).cgColor
         if model.tool == .editText {
-            c.setFillColor(UIColor.tintColor.withAlphaComponent(0.08).cgColor)
+            c.setFillColor(UIColor(Color.brand).resolvedColor(with: traitCollection).withAlphaComponent(0.08).cgColor)
             model.lines(ref.page).forEach { c.fill($0.rect) }
         }
         if let s = model.selectedItem {
