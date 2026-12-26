@@ -46,7 +46,10 @@ final class Walkthrough: XCTestCase {
         app.buttons["Add text"].tap()
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.7)).tap()
         XCTAssertTrue(app.navigationBars["Text"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8)); app.typeText("My own note"); shot("11-text")
+        // The first keyboard of a new simulator can take a while
+        let keyboard = app.keyboards.firstMatch
+        if !keyboard.waitForExistence(timeout: 30) { app.textViews.firstMatch.tap(); shot("11-tapped") }
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 30)); app.typeText("My own note"); shot("11-text")
         app.buttons["Done"].firstMatch.tap(); sleep(1); shot("12-text-placed")
         app.buttons["Draw"].tap()
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.8)).press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.85)))
