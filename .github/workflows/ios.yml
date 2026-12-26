@@ -47,3 +47,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screenshots, path: ios/build/shots }
+
+  # Keeps the newest build and screenshots on a draft release, which only the repository's owner can see.
+  draft:
+    needs: [ipa, test]
+    if: always() && needs.ipa.result == 'success'
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+    steps:
+      - uses: actions/download-artifact@v4
+      - run: |
+          (cd screenshots && zip -qr ../screenshots.zip .)
+          cp ipa/PDF-Folio.ipa PDF-Folio-unsigned.ipa
+          gh release view ios-build >/dev/null 2>&1 || gh release create ios-build --draft --title "PDF Folio for iPhone (latest build)" --notes "Unsigned test build, without the AI key."
+          gh release upload ios-build PDF-Folio-unsigned.ipa screenshots.zip --clobber
