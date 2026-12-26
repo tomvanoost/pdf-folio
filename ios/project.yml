@@ -1,0 +1,66 @@
+# XcodeGen project: `cd ios && xcodegen` creates PDFFolio.xcodeproj
+name: PDFFolio
+options:
+  bundleIdPrefix: app.pdffolio
+  deploymentTarget: { iOS: "17.0" }
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  PDFFolio:
+    type: application
+    platform: iOS
+    sources: [PDFFolio]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.pdffolio.ios
+        PRODUCT_NAME: PDFFolio
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: PDFFolio/Info.plist
+      properties:
+        CFBundleDisplayName: PDF Folio
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        ITSAppUsesNonExemptEncryption: false
+        UIBackgroundModes: [audio]
+        UIAppFonts:
+          - Lato-Regular.ttf
+          - Lato-Bold.ttf
+          - PT_Serif-Web-Regular.ttf
+          - PT_Serif-Web-Bold.ttf
+          - CourierPrime-Regular.ttf
+          - CourierPrime-Bold.ttf
+          - PatrickHand-Regular.ttf
+          - Pacifico-Regular.ttf
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: PDF
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.adobe.pdf]
+  PDFFolioTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{ target: PDFFolio }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES } }
+  PDFFolioUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [{ target: PDFFolio }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES } }
+schemes:
+  PDFFolio:
+    build: { targets: { PDFFolio: all } }
+    test: { targets: [PDFFolioTests, PDFFolioUITests] }

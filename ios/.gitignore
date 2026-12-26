@@ -1,0 +1,4 @@
+*.xcodeproj/
+PDFFolio/Info.plist
+build/
+*.ipa
